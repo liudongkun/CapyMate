@@ -1,4 +1,5 @@
 import { View } from "react-native";
+import { t, useLanguage } from "./i18n";
 import { Field } from "./ui";
 export interface DateFieldsProps {
   label: string;
@@ -8,24 +9,25 @@ export interface DateFieldsProps {
   onChange: (date: string, time: string) => void;
 }
 export default function DateFields({ label, date, time, allDay, onChange }: DateFieldsProps) {
+  useLanguage();
   return (
     <View style={{ flexDirection: "row", gap: 12 }}>
       <View style={{ flex: 1.2 }}>
         <Field
-          label={`${label} date`}
+          label={t("{0} date", { "0": label })}
           value={date}
           onChangeText={(value) => onChange(value, time)}
-          placeholder="YYYY-MM-DD"
+          placeholder={t("YYYY-MM-DD")}
           keyboardType="numbers-and-punctuation"
         />
       </View>
       {!allDay && (
         <View style={{ flex: 1 }}>
           <Field
-            label={`${label} time`}
+            label={t("{0} time", { "0": label })}
             value={time}
             onChangeText={(value) => onChange(date, value)}
-            placeholder="HH:MM (24-hour)"
+            placeholder={t("HH:MM (24-hour)")}
             keyboardType="numbers-and-punctuation"
           />
         </View>

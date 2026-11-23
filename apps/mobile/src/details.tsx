@@ -35,9 +35,11 @@ import {
 import { DelegateSheet, NotificationsSheet, TaskDetail } from "./agent-ui";
 import BrowserConsole from "./BrowserConsole";
 import { browserAddress, browserSite } from "./browser-address";
+import { browserConsoleLanguage } from "./browser-console-language";
 import { ComputerSheet } from "./computer";
 import DateTimeEditor from "./DateTimeEditor";
 import { localDateTime, zonedInstant } from "./date-time";
+import { getLocale, t, useLanguage } from "./i18n";
 import PdfReader from "./PdfReader";
 import {
   Button,
@@ -58,6 +60,7 @@ import {
 } from "./ui";
 import { type Detail, useWorkspace } from "./workspace";
 export function Details({ detail }: { detail: Detail }) {
+  useLanguage();
   const { close, navigate } = useWorkspace();
   if (detail.type === "computer") return <ComputerSheet />;
   if (detail.type === "task") return <TaskDetail taskId={detail.taskId} />;
@@ -78,7 +81,11 @@ export function Details({ detail }: { detail: Detail }) {
   if (detail.type === "review") return <ReviewDetail initial={detail.action} />;
   if (detail.type === "browser") return <BrowserDetail initial={detail.browser} />;
   return (
-    <Sheet title="Your workspace" subtitle="A little room for everything." onClose={close}>
+    <Sheet
+      title={t("Your workspace")}
+      subtitle={t("A little room for everything.")}
+      onClose={close}
+    >
       {[
         { section: "mail" as const, title: "Mail", icon: MailIcon },
         { section: "calendar" as const, title: "Calendar", icon: CalendarDays },
@@ -89,7 +96,7 @@ export function Details({ detail }: { detail: Detail }) {
       ].map((item) => (
         <LinkRow
           key={item.section}
-          title={item.title}
+          title={t(item.title)}
           icon={item.icon}
           onPress={() => {
             navigate(item.section);
@@ -101,6 +108,7 @@ export function Details({ detail }: { detail: Detail }) {
   );
 }
 function MailDetail({ mail: m }: { mail: Mail }) {
+  useLanguage();
   const { workspace: w, api, refresh, open, close } = useWorkspace();
   const [error, setError] = useState("");
   const [importing, setImporting] = useState("");
@@ -142,25 +150,28 @@ function MailDetail({ mail: m }: { mail: Mail }) {
   return (
     <Sheet
       title={m.subject}
-      subtitle={`${thread.length} message${thread.length === 1 ? "" : "s"} in this conversation`}
+      subtitle={t("{0} message{1} in this conversation", {
+        "0": thread.length,
+        "1": thread.length === 1 ? "" : "s",
+      })}
       onClose={close}
     >
       {loading && (
         <View style={[s.row, { gap: 10, paddingBottom: 20 }]}>
           <ActivityIndicator color={colors.blueDark} />
-          <Text style={s.muted}>Loading the conversation…</Text>
+          <Text style={s.muted}>{t("Loading the conversation…")}</Text>
         </View>
       )}
       {thread.map((message) => (
         <Card key={message.id} style={{ marginBottom: 16 }}>
           <View style={s.between}>
             <View style={{ gap: 4, flex: 1 }}>
-              <Text style={s.heading}>{message.sender}</Text>
-              <Text style={s.small}>{message.from}</Text>
-              <Text style={s.small}>To: {message.to.join(", ")}</Text>
+              <Text style={s.heading}>{t(message.sender)}</Text>
+              <Text style={s.small}>{t(message.from)}</Text>
+              <Text style={s.small}>{t("To: {0}", { "0": message.to.join(", ") })}</Text>
             </View>
             <Text style={s.small}>
-              {dateLabel(message.date)} · {timeLabel(message.date)}
+              {t("{0} · {1}", { "0": dateLabel(message.date), "1": timeLabel(message.date) })}
             </Text>
           </View>
           <View style={s.divider} />
@@ -173,7 +184,7 @@ function MailDetail({ mail: m }: { mail: Mail }) {
               <LinkRow
                 key={id}
                 title={file.name}
-                detail={`${file.pageCount} pages · PDF attachment`}
+                detail={t("{0} pages · PDF attachment", { "0": file.pageCount })}
                 icon={FileText}
                 onPress={() => open({ type: "file", file })}
               />
@@ -184,14 +195,14 @@ function MailDetail({ mail: m }: { mail: Mail }) {
                 icon={FileText}
                 onPress={() => void importAttachment(id)}
               >
-                {decodeURIComponent(id.split(":").slice(2).join(":")) || "Open attachment"}
+                {t(decodeURIComponent(id.split(":").slice(2).join(":")) || "Open attachment")}
               </Button>
             );
           })}
         </Card>
       ))}
       <ErrorNotice error={error} />
-      {!!error && <Button onPress={() => setRetry(retry + 1)}>Reload conversation</Button>}
+      {!!error && <Button onPress={() => setRetry(retry + 1)}>{t("Reload conversation")}</Button>}
       <Button
         primary
         icon={Reply}
@@ -212,12 +223,13 @@ function MailDetail({ mail: m }: { mail: Mail }) {
           })
         }
       >
-        Write a reply
+        {t("Write a reply")}
       </Button>
     </Sheet>
   );
 }
 function EmailEditor({ draft }: { draft?: Partial<EmailDraft> & { id?: string } }) {
+  useLanguage();
   const { workspace: w, api, refresh, open, close, notify } = useWorkspace();
   const [to, setTo] = useState(draft?.to?.join(", ") || "");
   const [cc, setCc] = useState(draft?.cc?.join(", ") || "");
@@ -275,60 +287,63 @@ function EmailEditor({ draft }: { draft?: Partial<EmailDraft> & { id?: string } 
   }
   return (
     <Sheet
-      title={draft?.threadId ? "Write a reply" : "A new message"}
-      subtitle={`From ${w.profile.email} · saved privately in OpenFuse`}
+      title={draft?.threadId ? t("Write a reply") : t("A new message")}
+      subtitle={t("From {0} · saved privately in OpenFuse", { "0": w.profile.email })}
       onClose={close}
     >
       <Field
-        label="To"
+        label={t("To")}
         value={to}
         onChangeText={setTo}
-        placeholder="person@example.com"
+        placeholder={t("person@example.com")}
         autoCapitalize="none"
         keyboardType="email-address"
       />
       <View style={{ flexDirection: "row", gap: 16 }}>
         <View style={{ flex: 1 }}>
           <Field
-            label="Cc"
+            label={t("Cc")}
             value={cc}
             onChangeText={setCc}
-            placeholder="Optional"
+            placeholder={t("Optional")}
             autoCapitalize="none"
           />
         </View>
         <View style={{ flex: 1 }}>
           <Field
-            label="Bcc"
+            label={t("Bcc")}
             value={bcc}
             onChangeText={setBcc}
-            placeholder="Optional"
+            placeholder={t("Optional")}
             autoCapitalize="none"
           />
         </View>
       </View>
       <Field
-        label="Subject"
+        label={t("Subject")}
         value={subject}
         onChangeText={setSubject}
-        placeholder="What’s on your mind?"
+        placeholder={t("What’s on your mind?")}
       />
       <Field
-        label="Message"
+        label={t("Message")}
         value={body}
         onChangeText={setBody}
         multiline
-        placeholder="Start your message…"
+        placeholder={t("Start your message…")}
         style={{ minHeight: 210 }}
       />
       {w.files.length > 0 && (
         <Card style={{ padding: 16, marginBottom: 18 }}>
-          <Text style={[s.heading, { fontSize: 13, marginBottom: 5 }]}>Attachments</Text>
+          <Text style={[s.heading, { fontSize: 13, marginBottom: 5 }]}>{t("Attachments")}</Text>
           {w.files.map((f) => (
             <CheckRow
               key={f.id}
               checked={attachments.includes(f.id)}
-              label={`${f.name} · ${Math.max(1, Math.round(f.size / 1024))} KB`}
+              label={t("{0} · {1} KB", {
+                "0": f.name,
+                "1": Math.max(1, Math.round(f.size / 1024)),
+              })}
               onPress={() =>
                 setAttachments(
                   attachments.includes(f.id)
@@ -349,7 +364,7 @@ function EmailEditor({ draft }: { draft?: Partial<EmailDraft> & { id?: string } 
           disabled={!!busy}
           onPress={() => void save(true)}
         >
-          Review email
+          {t("Review email")}
         </Button>
         <Button
           icon={Save}
@@ -357,11 +372,11 @@ function EmailEditor({ draft }: { draft?: Partial<EmailDraft> & { id?: string } 
           disabled={!!busy}
           onPress={() => void save(false)}
         >
-          Save draft
+          {t("Save draft")}
         </Button>
       </View>
       <Text style={[s.small, { marginTop: 13 }]}>
-        You’ll review the exact recipients, message, and attachments before anything is sent.
+        {t("You’ll review the exact recipients, message, and attachments before anything is sent.")}
       </Text>
     </Sheet>
   );
@@ -375,6 +390,7 @@ function EventEditor({
   draft?: EventDraft;
   neighbors?: CalendarEvent[];
 }) {
+  useLanguage();
   const seed = e || draft;
   const { workspace: w, api, open, close, refresh } = useWorkspace();
   const initialStart = new Date();
@@ -444,20 +460,20 @@ function EventEditor({
   }
   return (
     <Sheet
-      title={e ? "Make a little time" : "Something to look forward to"}
+      title={e ? t("Make a little time") : t("Something to look forward to")}
       subtitle={
-        e ? "Edit this event, then review your changes." : "Create an event in your calendar."
+        e ? t("Edit this event, then review your changes.") : t("Create an event in your calendar.")
       }
       onClose={close}
     >
       <Field
-        label="Event title"
+        label={t("Event title")}
         value={title}
         onChangeText={setTitle}
-        placeholder="What are you making time for?"
+        placeholder={t("What are you making time for?")}
       />
       <CheckRow
-        label="All-day event"
+        label={t("All-day event")}
         checked={allDay}
         onPress={() => {
           try {
@@ -479,49 +495,59 @@ function EventEditor({
         }}
       />
       <DateTimeEditor
-        label="Starts"
+        label={t("Starts")}
         value={start}
         onChange={setStart}
         timeZone={zone}
         allDay={allDay}
       />
-      <DateTimeEditor label="Ends" value={end} onChange={setEnd} timeZone={zone} allDay={allDay} />
+      <DateTimeEditor
+        label={t("Ends")}
+        value={end}
+        onChange={setEnd}
+        timeZone={zone}
+        allDay={allDay}
+      />
       {allDay && (
         <Text style={[s.small, { marginBottom: 15 }]}>
-          The end date is the day after the last day of your event.
+          {t("The end date is the day after the last day of your event.")}
         </Text>
       )}
       <Field
-        label="Time zone"
+        label={t("Time zone")}
         value={zone}
         onChangeText={setZone}
-        placeholder="America/Los_Angeles"
+        placeholder={t("America/Los_Angeles")}
       />
       <Field
-        label="Location or meeting link"
+        label={t("Location or meeting link")}
         value={location}
         onChangeText={setLocation}
-        placeholder="Optional"
+        placeholder={t("Optional")}
       />
       <Field
-        label="Attendees"
+        label={t("Attendees")}
         value={attendees}
         onChangeText={setAttendees}
-        placeholder="Email addresses, separated by commas"
+        placeholder={t("Email addresses, separated by commas")}
       />
       <Field
-        label="Notes"
+        label={t("Notes")}
         value={description}
         onChangeText={setDescription}
         multiline
-        placeholder="Anything else to keep in mind?"
+        placeholder={t("Anything else to keep in mind?")}
       />
       {!!conflicts.length && (
         <Card style={{ backgroundColor: colors.orange, padding: 16, marginBottom: 16 }}>
-          <Text style={s.heading}>This time overlaps</Text>
+          <Text style={s.heading}>{t("This time overlaps")}</Text>
           {conflicts.map((c) => (
             <Text key={c.id} style={s.muted}>
-              {c.title} · {timeLabel(c.start, c.timeZone)}–{timeLabel(c.end, c.timeZone)}
+              {t("{0} · {1}–{2}", {
+                "0": c.title,
+                "1": timeLabel(c.start, c.timeZone),
+                "2": timeLabel(c.end, c.timeZone),
+              })}
             </Text>
           ))}
         </Card>
@@ -529,11 +555,11 @@ function EventEditor({
       <ErrorNotice error={error} />
       <View style={[s.row, { gap: 10, flexWrap: "wrap" }]}>
         <Button primary icon={ShieldCheck} busy={busy} onPress={() => void propose()}>
-          Review {e ? "changes" : "event"}
+          {t("Review {0}", { "0": e ? "changes" : "event" })}
         </Button>
         {e && (
           <Button icon={Trash2} disabled={busy} danger onPress={() => void propose(true)}>
-            Review deletion
+            {t("Review deletion")}
           </Button>
         )}
       </View>
@@ -541,6 +567,7 @@ function EventEditor({
   );
 }
 function ReviewDetail({ initial }: { initial: ActionProposal }) {
+  useLanguage();
   const { workspace: w, api, refresh, close, open } = useWorkspace();
   const [local, setLocal] = useState(initial);
   const [busy, setBusy] = useState(false);
@@ -596,11 +623,11 @@ function ReviewDetail({ initial }: { initial: ActionProposal }) {
   const email = action.kind === "email.send";
   return (
     <Sheet
-      title={pending ? "One last look" : action.title}
+      title={pending ? t("One last look") : t(action.title)}
       subtitle={
         w.mode === "sample"
-          ? "This action stays in your local workspace."
-          : "Review this exact action before it changes your connected account."
+          ? t("This action stays in your local workspace.")
+          : t("Review this exact action before it changes your connected account.")
       }
       onClose={close}
     >
@@ -609,47 +636,50 @@ function ReviewDetail({ initial }: { initial: ActionProposal }) {
           <ShieldCheck size={22} color={colors.text} />
         </View>
         <View style={{ flex: 1, gap: 4 }}>
-          <Text style={s.heading}>{action.title}</Text>
-          <Text style={s.small}>{action.kind.replace(".", " · ")}</Text>
+          <Text style={s.heading}>{t(action.title)}</Text>
+          <Text style={s.small}>{t(action.kind.replace(".", " · "))}</Text>
         </View>
         <Chip tint={pending ? colors.lavender : colors.green}>
-          {action.status.replace(/_/g, " ")}
+          {t(action.status.replace(/_/g, " "))}
         </Chip>
       </View>
       <Card style={{ gap: 13 }}>
-        <ReviewLine label="Account" value={action.account || w.profile.email} />
+        <ReviewLine label={t("Account")} value={action.account || w.profile.email} />
         {email ? (
           <>
-            <ReviewLine label="To" value={arrayText(d.to)} />
-            <ReviewLine label="Cc" value={arrayText(d.cc) || "None"} />
-            <ReviewLine label="Bcc" value={arrayText(d.bcc) || "None"} />
-            <ReviewLine label="Subject" value={String(d.subject || "")} />
+            <ReviewLine label={t("To")} value={arrayText(d.to)} />
+            <ReviewLine label={t("Cc")} value={arrayText(d.cc) || "None"} />
+            <ReviewLine label={t("Bcc")} value={arrayText(d.bcc) || "None"} />
+            <ReviewLine label={t("Subject")} value={String(d.subject || "")} />
             <View style={s.divider} />
             <Text selectable style={[s.text, { lineHeight: 25 }]}>
-              {String(d.body || "")}
+              {t(String(d.body || ""))}
             </Text>
             <View style={s.divider} />
-            <Text style={s.label}>Attachments</Text>
+            <Text style={s.label}>{t("Attachments")}</Text>
             {Array.isArray(d.attachmentIds) && d.attachmentIds.length ? (
               d.attachmentIds.map((id) => {
                 const file = w.files.find((f) => f.id === id);
                 return (
                   <Text key={String(id)} style={s.text}>
-                    {file?.name || String(id)} · version {String(id).slice(-8)}
+                    {t("{0} · version {1}", {
+                      "0": file?.name || String(id),
+                      "1": String(id).slice(-8),
+                    })}
                   </Text>
                 );
               })
             ) : (
-              <Text style={s.muted}>No attachments</Text>
+              <Text style={s.muted}>{t("No attachments")}</Text>
             )}
           </>
         ) : (
           <>
-            <ReviewLine label="Event" value={String(d.title || "")} />
+            <ReviewLine label={t("Event")} value={String(d.title || "")} />
             {action.kind !== "calendar.delete" && (
               <>
                 <ReviewLine
-                  label="Starts"
+                  label={t("Starts")}
                   value={
                     d.allDay
                       ? String(d.start || "")
@@ -657,25 +687,25 @@ function ReviewDetail({ initial }: { initial: ActionProposal }) {
                   }
                 />
                 <ReviewLine
-                  label="Ends"
+                  label={t("Ends")}
                   value={
                     d.allDay
-                      ? `${String(d.end || "")} (exclusive)`
+                      ? t("{0} (exclusive)", { 0: String(d.end || "") })
                       : `${dateLabel(String(d.end || ""), { year: "numeric", month: "short", day: "numeric", timeZone: String(d.timeZone || "UTC") })} · ${timeLabel(String(d.end || ""), String(d.timeZone || "UTC"))}`
                   }
                 />
-                <ReviewLine label="Time zone" value={String(d.timeZone || "")} />
-                <ReviewLine label="All day" value={d.allDay ? "Yes" : "No"} />
-                <ReviewLine label="Location" value={String(d.location || "None")} />
-                <ReviewLine label="Attendees" value={arrayText(d.attendees) || "Just you"} />
-                <ReviewLine label="Notes" value={String(d.description || "None")} />
+                <ReviewLine label={t("Time zone")} value={String(d.timeZone || "")} />
+                <ReviewLine label={t("All day")} value={d.allDay ? "Yes" : "No"} />
+                <ReviewLine label={t("Location")} value={String(d.location || "None")} />
+                <ReviewLine label={t("Attendees")} value={arrayText(d.attendees) || "Just you"} />
+                <ReviewLine label={t("Notes")} value={String(d.description || "None")} />
               </>
             )}
-            <ReviewLine label="Calendar" value={String(d.calendarId || "primary")} />
+            <ReviewLine label={t("Calendar")} value={String(d.calendarId || "primary")} />
             <Text style={s.small}>
               {action.kind === "calendar.delete"
-                ? "This removes the event and may notify its attendees."
-                : "Attendees may receive an invitation or update from your connected calendar."}
+                ? t("This removes the event and may notify its attendees.")
+                : t("Attendees may receive an invitation or update from your connected calendar.")}
             </Text>
           </>
         )}
@@ -684,45 +714,46 @@ function ReviewDetail({ initial }: { initial: ActionProposal }) {
       {!!action.result && (
         <Card style={{ marginTop: 16, backgroundColor: colors.green, padding: 18 }}>
           <Text selectable style={s.text}>
-            {resultSummary(action.result)}
+            {t(resultSummary(action.result))}
           </Text>
         </Card>
       )}
       {pending ? (
         <>
           <Text style={[s.small, { marginVertical: 17 }]}>
-            Review expires{" "}
-            {new Date(action.expiresAt).toLocaleString(undefined, {
-              year: "numeric",
-              month: "short",
-              day: "numeric",
-              hour: "numeric",
-              minute: "2-digit",
-              timeZoneName: "short",
+            {t("Review expires{0}{1}. Your approval applies only to the details shown above.", {
+              "0": " ",
+              "1": new Date(action.expiresAt).toLocaleString(getLocale(), {
+                year: "numeric",
+                month: "short",
+                day: "numeric",
+                hour: "numeric",
+                minute: "2-digit",
+                timeZoneName: "short",
+              }),
             })}
-            . Your approval applies only to the details shown above.
           </Text>
           <View style={[s.row, { gap: 10, flexWrap: "wrap" }]}>
             <Button primary icon={Check} busy={busy} onPress={() => void decide("approve")}>
               {w.mode === "sample"
-                ? "Approve locally"
+                ? t("Approve locally")
                 : email
-                  ? "Approve & send"
-                  : "Approve change"}
+                  ? t("Approve & send")
+                  : t("Approve change")}
             </Button>
             {action.kind !== "calendar.delete" && (
               <Button icon={Edit3} disabled={busy} onPress={() => void edit()}>
-                Edit details
+                {t("Edit details")}
               </Button>
             )}
             <Button icon={X} disabled={busy} onPress={() => void decide("deny")}>
-              Don’t proceed
+              {t("Don’t proceed")}
             </Button>
           </View>
         </>
       ) : (
         <Button style={{ alignSelf: "flex-start", marginTop: 19 }} onPress={close}>
-          Done
+          {t("Done")}
         </Button>
       )}
     </Sheet>
@@ -732,16 +763,18 @@ function arrayText(value: unknown) {
   return Array.isArray(value) ? value.map(String).join(", ") : "";
 }
 function ReviewLine({ label, value }: { label: string; value: string }) {
+  useLanguage();
   return (
     <View style={{ gap: 4 }}>
-      <Text style={s.label}>{label}</Text>
+      <Text style={s.label}>{t(label)}</Text>
       <Text selectable style={s.text}>
-        {value}
+        {t(value)}
       </Text>
     </View>
   );
 }
 function FileDetail({ file: f }: { file: Artifact }) {
+  useLanguage();
   const { api, refresh, open, close } = useWorkspace();
   const [values, setValues] = useState<Record<string, string | boolean>>(() =>
     Object.fromEntries(
@@ -789,64 +822,71 @@ function FileDetail({ file: f }: { file: Artifact }) {
   }
   return (
     <Sheet
-      title={f.name}
-      subtitle={`${f.pageCount} pages · ${Math.max(1, Math.round(f.size / 1024))} KB · ${f.source}`}
+      title={t(f.name)}
+      subtitle={t("{0} pages · {1} KB · {2}", {
+        "0": f.pageCount,
+        "1": Math.max(1, Math.round(f.size / 1024)),
+        "2": f.source,
+      })}
       onClose={close}
       wide
     >
       <PdfReader url={url} token={api.token} pageCount={f.pageCount} />
       <View style={[s.row, { gap: 10, marginVertical: 18, flexWrap: "wrap" }]}>
         <Button icon={Download} onPress={() => void share()}>
-          {Platform.OS === "web" ? "Open / download" : "Save or share"}
+          {Platform.OS === "web" ? t("Open / download") : t("Save or share")}
         </Button>
         <Button
           icon={Send}
           onPress={() => open({ type: "email", draft: { attachmentIds: [f.id] } })}
         >
-          Attach to email
+          {t("Attach to email")}
         </Button>
       </View>
       {f.fields && f.fields.length > 0 && (
         <Card>
-          <SectionHeading title="Fill this form" />
+          <SectionHeading title={t("Fill this form")} />
           <Text style={[s.muted, { marginBottom: 18 }]}>
-            Add your details below. Saving creates a new copy and keeps the original intact.
+            {t("Add your details below. Saving creates a new copy and keeps the original intact.")}
           </Text>
           {f.fields.map((field) =>
             field.type === "unsupported" ? (
               <Text key={field.name} style={s.muted}>
-                {field.name} · this field type is not supported
+                {t("{0} · this field type is not supported", { "0": field.name })}
               </Text>
             ) : field.type === "checkbox" ? (
               <CheckRow
                 key={field.name}
                 checked={!!values[field.name]}
-                label={field.name.replace(/_/g, " ").replace(/^./, (s) => s.toUpperCase())}
+                label={t(field.name.replace(/_/g, " ").replace(/^./, (s) => s.toUpperCase()))}
                 onPress={() => setValues({ ...values, [field.name]: !values[field.name] })}
               />
             ) : (
               <Field
                 key={field.name}
-                label={field.name.replace(/_/g, " ").replace(/^./, (s) => s.toUpperCase())}
+                label={t(field.name.replace(/_/g, " ").replace(/^./, (s) => s.toUpperCase()))}
                 value={String(values[field.name] || "")}
                 onChangeText={(value) => setValues({ ...values, [field.name]: value })}
               />
             ),
           )}
           <Button primary icon={Save} busy={busy} onPress={() => void fill()}>
-            Save filled copy
+            {t("Save filled copy")}
           </Button>
         </Card>
       )}
       <ErrorNotice error={error} />
       <Text style={[s.small, { marginTop: 15 }]}>
-        Added {dateLabel(f.createdAt)}
-        {f.parentId ? " · filled copy" : ""}
+        {t("Added {0}{1}", {
+          "0": dateLabel(f.createdAt),
+          "1": f.parentId ? " · filled copy" : "",
+        })}
       </Text>
     </Sheet>
   );
 }
 function BrowserDetail({ initial }: { initial: BrowserSession }) {
+  const language = useLanguage();
   const { workspace: w, api, refresh, close, notify } = useWorkspace();
   const [local, setLocal] = useState(initial);
   const [url, setUrl] = useState(initial.url);
@@ -895,7 +935,10 @@ function BrowserDetail({ initial }: { initial: BrowserSession }) {
       const files = result.files;
       notify(
         files.length
-          ? `${files.length} PDF download${files.length === 1 ? "" : "s"} added to Files.`
+          ? t("{0} PDF download{1} added to Files.", {
+              0: files.length,
+              1: files.length === 1 ? "" : "s",
+            })
           : "No new PDF downloads in this session.",
       );
     } catch (e) {
@@ -925,15 +968,15 @@ function BrowserDetail({ initial }: { initial: BrowserSession }) {
   }
   return (
     <Sheet
-      title={browserSite(browser.url)}
-      subtitle={`${browser.status} · updated ${timeLabel(browser.updatedAt)}`}
+      title={t(browserSite(browser.url))}
+      subtitle={t("{0} · updated {1}", { "0": browser.status, "1": timeLabel(browser.updatedAt) })}
       onClose={close}
       wide
     >
       <View style={[s.row, { gap: 10, marginBottom: 16 }]}>
         <View style={{ flex: 1 }}>
           <Field
-            label="Website address"
+            label={t("Website address")}
             value={url}
             onChangeText={setUrl}
             autoCapitalize="none"
@@ -942,18 +985,22 @@ function BrowserDetail({ initial }: { initial: BrowserSession }) {
           />
         </View>
         <Button primary busy={busy} disabled={loading || !url.trim()} onPress={() => void mutate()}>
-          {browser.status === "closed" ? "Reopen" : browser.status === "error" ? "Reconnect" : "Go"}
+          {browser.status === "closed"
+            ? t("Reopen")
+            : browser.status === "error"
+              ? t("Reconnect")
+              : t("Go")}
         </Button>
       </View>
       <ErrorNotice error={error} />
       {loading ? (
         <View style={[s.row, { gap: 10, paddingVertical: 24 }]}>
           {error ? (
-            <Button onPress={() => setRetry(retry + 1)}>Retry connection</Button>
+            <Button onPress={() => setRetry(retry + 1)}>{t("Retry connection")}</Button>
           ) : (
             <>
               <ActivityIndicator color={colors.blueDark} />
-              <Text style={s.muted}>Connecting to your browser…</Text>
+              <Text style={s.muted}>{t("Connecting to your browser…")}</Text>
             </>
           )}
         </View>
@@ -969,12 +1016,14 @@ function BrowserDetail({ initial }: { initial: BrowserSession }) {
         <Empty
           icon={Globe2}
           title={
-            browser.status === "closed" ? "This session is closed" : "Preview is not available"
+            browser.status === "closed"
+              ? t("This session is closed")
+              : t("Preview is not available")
           }
           detail={
             browser.status === "closed"
-              ? "Your profile and downloads are saved. Reopen to continue where you left off."
-              : "Reconnect to continue with your saved browser profile."
+              ? t("Your profile and downloads are saved. Reopen to continue where you left off.")
+              : t("Reconnect to continue with your saved browser profile.")
           }
         />
       )}
@@ -982,24 +1031,28 @@ function BrowserDetail({ initial }: { initial: BrowserSession }) {
         {!loading && browser.status === "active" && browser.consoleUrl && (
           <Button
             icon={ExternalLink}
-            onPress={() => void Linking.openURL(api.url(browser.consoleUrl || ""))}
+            onPress={() =>
+              void Linking.openURL(
+                browserConsoleLanguage(api.url(browser.consoleUrl || ""), language),
+              )
+            }
           >
-            Open browser in a window
+            {t("Open browser in a window")}
           </Button>
         )}
         {!loading && (
           <Button icon={RotateCw} disabled={busy} onPress={() => setRetry(retry + 1)}>
-            Refresh connection
+            {t("Refresh connection")}
           </Button>
         )}
         {!loading && browser.status !== "closed" && (
           <Button icon={Download} busy={busy} onPress={() => void importDownloads()}>
-            Import PDF downloads
+            {t("Import PDF downloads")}
           </Button>
         )}
         {!loading && browser.status !== "closed" && (
           <Button icon={X} danger busy={busy} onPress={() => void mutate(true)}>
-            Close session
+            {t("Close session")}
           </Button>
         )}
       </View>

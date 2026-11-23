@@ -332,7 +332,7 @@ export async function createApp(
       "Content-Security-Policy",
       "default-src 'self'; img-src 'self' blob:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'",
     );
-    return c.html(browser.console(c.get("owner"), c.req.param("id")));
+    return c.html(browser.console(c.get("owner"), c.req.param("id"), c.req.query("lang")));
   });
   app.post("/api/browsers/:id/console", async (c) => {
     await browser.input(c.get("owner"), c.req.param("id"), await c.req.json());

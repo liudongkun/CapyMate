@@ -1,7 +1,38 @@
 /** The console renders only a screenshot; remote page code never runs in this document. */
-export function browserConsole(previewUrl: string) {
+export function browserConsole(previewUrl: string, language = "en") {
   const preview = JSON.stringify(previewUrl).replace(/</g, "\\u003c");
-  return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  const copy: Record<string, string> =
+    language === "zh-CN"
+      ? {
+          "OpenFuse browser": "OpenFuse 浏览器",
+          Browser: "浏览器",
+          "Connecting…": "正在连接…",
+          "Refresh browser preview": "刷新浏览器预览",
+          "Text to type in browser": "要在浏览器中输入的文字",
+          "Type into the selected field": "输入到当前选中的字段",
+          "Send text": "输入文字",
+          "Browser keyboard": "浏览器键盘",
+          "Enter ↵": "确认 ↵",
+          "Tab ⇥": "切换字段 ⇥",
+          "Delete ⌫": "删除 ⌫",
+          "Scroll ↑": "向上滚动 ↑",
+          "Scroll ↓": "向下滚动 ↓",
+          "Live browser session, click to interact": "实时浏览会话，点击即可操作",
+          "Tap the page to select a field, then send text above. You’re controlling the agent’s browser.":
+            "点击网页选择字段，再从上方输入文字。你正在控制智能体的浏览器。",
+          "Session access expired. Close this view and open the browser again.":
+            "会话访问已过期，请关闭此视图后重新打开浏览器。",
+          "Browser disconnected. Reopen the session from OpenFuse.":
+            "浏览器已断开，请从 OpenFuse 重新打开会话。",
+          "The browser preview could not be displayed.": "无法显示浏览器预览。",
+          Live: "实时连接",
+          Disconnected: "已断开",
+          "Updating…": "正在更新…",
+          "Browser action failed. Your text is still here.": "浏览器操作失败，输入的文字已保留。",
+        }
+      : {};
+  const translate = (value: string) => copy[value] ?? value;
+  const html = `<!doctype html><html lang="${language === "zh-CN" ? "zh-CN" : "en"}"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>OpenFuse browser</title><style>
 *{box-sizing:border-box}body{margin:0;background:#fcfcfc;color:#172125;font:14px -apple-system,BlinkMacSystemFont,system-ui,sans-serif}
 header{padding:12px;display:flex;align-items:center;justify-content:space-between;gap:12px}#status{color:#697176;font-size:12px}#status.live{color:#248258}
@@ -36,4 +67,13 @@ document.querySelector('#up').onclick=()=>input({type:'scroll',deltaY:-600});doc
 document.querySelector('#refresh').onclick=()=>{error.textContent='';refresh();};document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh();});
 controls();refresh();const timer=setInterval(refresh,2000);window.addEventListener('pagehide',()=>{clearInterval(timer);if(imageUrl)URL.revokeObjectURL(imageUrl);});
 </script></html>`;
+  // Only replace this console's own fixed copy, leaving URLs and user inputs intact.
+  return Object.keys(copy).reduce(
+    (result, source) =>
+      result
+        .replaceAll(`>${source}<`, `>${translate(source)}<`)
+        .replaceAll(`"${source}"`, `"${translate(source)}"`)
+        .replaceAll(`'${source}'`, `'${translate(source)}'`),
+    html,
+  );
 }

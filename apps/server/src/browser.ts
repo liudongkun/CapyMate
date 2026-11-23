@@ -289,7 +289,7 @@ export class BrowserService {
     }
     return { files: saved, failures };
   }
-  console(owner: string, id: string) {
-    return browserConsole(this.auth.sign(owner, `/api/browsers/${id}/preview`));
+  console(owner: string, id: string, language = "en") {
+    return browserConsole(this.auth.sign(owner, `/api/browsers/${id}/preview`), language);
   }
 }

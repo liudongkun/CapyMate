@@ -3,6 +3,7 @@ import { useContext, useState } from "react";
 import { ActivityIndicator, Linking, Text, View } from "react-native";
 import { z } from "zod";
 import { BrowserRunContext } from "./browser-tool-card";
+import { t, useLanguage } from "./i18n";
 import { Card, colors, ErrorNotice, s } from "./ui";
 
 const resultSchema = z.object({
@@ -12,6 +13,7 @@ const resultSchema = z.object({
 });
 
 export function SearchToolCard({ result, loading }: { result: unknown; loading: boolean }) {
+  useLanguage();
   const { active } = useContext(BrowserRunContext);
   const [linkError, setLinkError] = useState("");
   let value = result;
@@ -46,14 +48,14 @@ export function SearchToolCard({ result, loading }: { result: unknown; loading: 
         )}
         <Text style={s.text}>
           {failure
-            ? "Search failed"
+            ? t("Search failed")
             : working
-              ? "Searching the web…"
+              ? t("Searching the web…")
               : loading
-                ? "Search stopped"
+                ? t("Search stopped")
                 : count
-                  ? `Found ${count} ${count === 1 ? "source" : "sources"}`
-                  : "No sources found"}
+                  ? t("Found {0} {1}", { "0": count, "1": count === 1 ? "source" : "sources" })
+                  : t("No sources found")}
         </Text>
       </View>
       {!loading && parsed.success && (
@@ -70,15 +72,15 @@ export function SearchToolCard({ result, loading }: { result: unknown; loading: 
                 );
               }}
             >
-              {source.title || source.url}
+              {t(source.title || source.url)}
             </Text>
           ))}
           {parsed.data.truncated && (
-            <Text style={s.small}>Some search results or excerpts were omitted.</Text>
+            <Text style={s.small}>{t("Some search results or excerpts were omitted.")}</Text>
           )}
           {[...new Set(parsed.data.warnings)].map((warning) => (
             <Text key={warning} style={s.small}>
-              {warning}
+              {t(warning)}
             </Text>
           ))}
         </>

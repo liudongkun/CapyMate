@@ -2,6 +2,7 @@ import { useCallback, useState } from "react";
 import { Linking, Text, type TextStyle } from "react-native";
 import Markdown, { type MarkdownStyles, type RenderRules } from "react-native-markdown-renderer";
 import { assistantMarkdown, isSafeAssistantUrl } from "./assistant-markdown";
+import { t, useLanguage } from "./i18n";
 import { colors, ErrorNotice } from "./ui";
 
 const textStyle = { color: colors.text, fontSize: 16, lineHeight: 24 };
@@ -19,18 +20,18 @@ const style: Partial<MarkdownStyles> = {
 };
 const renderCodeBlock: RenderRules["fence"] = (node, _children, _parent, styles) => (
   <Text key={node.key} selectable style={styles.codeBlock as TextStyle}>
-    {node.content.replace(/\n$/, "")}
+    {t(node.content.replace(/\n$/, ""))}
   </Text>
 );
 const rules: RenderRules = {
   textgroup: (node, children) => (
     <Text key={node.key} selectable style={textStyle}>
-      {children}
+      {t(children)}
     </Text>
   ),
   image: (node) => (
     <Text key={node.key} selectable style={{ color: colors.muted }}>
-      {node.attributes.alt ? `[Image: ${node.attributes.alt}]` : "[Image]"}
+      {node.attributes.alt ? t("[Image: {0}]", { "0": node.attributes.alt }) : t("[Image]")}
     </Text>
   ),
   code_block: renderCodeBlock,
@@ -38,6 +39,7 @@ const rules: RenderRules = {
 };
 
 export function AssistantResponse({ content }: { content: string }) {
+  useLanguage();
   const [linkError, setLinkError] = useState("");
   const onLinkPress = useCallback((url: string) => {
     if (!isSafeAssistantUrl(url)) return false;

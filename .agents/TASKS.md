@@ -5,6 +5,7 @@
 | ID | 任务 | Owner | 状态 | 涉及文件 | 验收条件 |
 | --- | --- | --- | --- | --- | --- |
 | T0 | 原版 Web 验收 | 用户手动验收，Codex 记录 | 完成 | 本地 .env、服务进程、.agents/STATE.md | 用户已确认聊天成功，Finance 样例完成并刷新可查 |
+| L1 | 全应用中文与英文界面及 Language 设置 | Codex | 完成 | apps/mobile/、浏览器控制台语言参数、相关测试及交接文件 | Web 实测中英切换与刷新保留，38 项前端测试、类型检查、改动源码检查及 Web 导出通过，原生实机待验证 |
 | T1 | 跨邮件关联同一场面试，处理改期和取消 | 待认领 | 待认领 | packages/domain/src/agent.ts、apps/server/src/engine/、相关 tests | 同公司两场面试仅更新正确的一场，重复和乱序通知有正确结果，旧提醒失效 |
 | T2 | 偏好范围与有效上下文 | 待认领 | 待认领 | 记忆数据结构、engine/model.ts、engine/conversation.ts、相关 tests | 这次与以后产生不同结果，改期保留当次例外，留出集比较正确率及 token |
 | T3 | 事项版本审批与外部写入恢复 | 待认领 | 待认领 | apps/server/src/actions.ts、packages/integrations/src/google.ts、相关 engine 与 tests | 旧审批失效，创建成功后丢失回执可核对恢复，真实改期仍能更新 |
@@ -17,3 +18,5 @@ T0 完成后推进 T1，从第一条事件序列开始配套 T4。随后完成 T
 2026-11-23，Codex 初始化四份协作文件，核对本地配置、服务监听和健康检查。原有未提交改动已记录在 STATE。
 
 2026-11-23，用户确认聊天和 Finance 示例任务及刷新后的记录均验收通过，T0 完成。下一项为 T1，待认领。
+
+2026-11-23，Codex 按用户新要求完成 L1。翻译实现与验证结果见 STATE，下一项功能开发仍为 T1，需用户安排后认领。

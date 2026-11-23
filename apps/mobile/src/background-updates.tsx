@@ -2,10 +2,12 @@ import { ArrowRight, Bell, X } from "lucide-react-native";
 import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { useAgentWorkspace } from "./agent-workspace";
+import { t, useLanguage } from "./i18n";
 import { Button, Card, colors, ErrorNotice, resultSummary, s } from "./ui";
 import { useWorkspace } from "./workspace";
 
 export function BackgroundUpdates() {
+  useLanguage();
   const { data, mutate } = useAgentWorkspace();
   const { open } = useWorkspace();
   const [error, setError] = useState("");
@@ -30,11 +32,11 @@ export function BackgroundUpdates() {
       <View style={[s.between, { gap: 12 }]}>
         <View style={[s.row, { gap: 7 }]}>
           <Bell size={14} color={colors.blueDark} />
-          <Text style={s.small}>An update for you</Text>
+          <Text style={s.small}>{t("An update for you")}</Text>
         </View>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Dismiss background update"
+          accessibilityLabel={t("Dismiss background update")}
           disabled={busy}
           onPress={() => void dismiss()}
           hitSlop={10}
@@ -43,19 +45,19 @@ export function BackgroundUpdates() {
           <X size={16} color={colors.muted} />
         </Pressable>
       </View>
-      <Text style={s.heading}>{update.title}</Text>
-      <Text style={s.text}>{resultSummary(update.body)}</Text>
+      <Text style={s.heading}>{t(update.title)}</Text>
+      <Text style={s.text}>{t(resultSummary(update.body))}</Text>
       <View style={[s.row, { gap: 8, flexWrap: "wrap" }]}>
         <Button
           small
           icon={ArrowRight}
           onPress={() => update.taskId && open({ type: "task", taskId: update.taskId })}
         >
-          View task
+          {t("View task")}
         </Button>
         {updates.length > 1 && (
           <Button small onPress={() => open({ type: "notifications" })}>
-            {updates.length - 1} more updates
+            {t("{0} more updates", { "0": updates.length - 1 })}
           </Button>
         )}
       </View>

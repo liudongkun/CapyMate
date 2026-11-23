@@ -1,4 +1,5 @@
 import { Text, View } from "react-native";
+import { t, useLanguage } from "./i18n";
 import { colors, s } from "./ui";
 
 interface DateFieldsProps {
@@ -9,6 +10,7 @@ interface DateFieldsProps {
   onChange: (date: string, time: string) => void;
 }
 export default function DateFields({ label, date, time, allDay, onChange }: DateFieldsProps) {
+  useLanguage();
   const style = {
     border: `1px solid ${colors.line}`,
     borderRadius: 12,
@@ -24,9 +26,11 @@ export default function DateFields({ label, date, time, allDay, onChange }: Date
   return (
     <View style={{ flexDirection: "row", gap: 12, marginBottom: 16 }}>
       <View style={{ flex: 1.2, gap: 7 }}>
-        <Text style={[s.small, { fontWeight: "600", color: colors.text }]}>{label} date</Text>
+        <Text style={[s.small, { fontWeight: "600", color: colors.text }]}>
+          {t("{0} date", { "0": label })}
+        </Text>
         <input
-          aria-label={`${label} date`}
+          aria-label={t("{0} date", { "0": label })}
           type="date"
           value={date}
           onChange={(e) => onChange(e.target.value, time)}
@@ -35,9 +39,11 @@ export default function DateFields({ label, date, time, allDay, onChange }: Date
       </View>
       {!allDay && (
         <View style={{ flex: 1, gap: 7 }}>
-          <Text style={[s.small, { fontWeight: "600", color: colors.text }]}>{label} time</Text>
+          <Text style={[s.small, { fontWeight: "600", color: colors.text }]}>
+            {t("{0} time", { "0": label })}
+          </Text>
           <input
-            aria-label={`${label} time`}
+            aria-label={t("{0} time", { "0": label })}
             type="time"
             value={time}
             onChange={(e) => onChange(date, e.target.value)}

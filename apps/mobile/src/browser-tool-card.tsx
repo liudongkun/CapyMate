@@ -3,6 +3,7 @@ import { createContext, useContext, useEffect, useState } from "react";
 import { ActivityIndicator, AppState, Image, Text, View } from "react-native";
 import { z } from "zod";
 import type { BrowserSession } from "../../../packages/domain/src";
+import { t, useLanguage } from "./i18n";
 import { Button, Card, colors, ErrorNotice, s } from "./ui";
 import { useWorkspace } from "./workspace";
 
@@ -42,6 +43,7 @@ export function BrowserToolCard({
   result: unknown;
   loading: boolean;
 }) {
+  useLanguage();
   const { api, workspace, open } = useWorkspace();
   const { running, active } = useContext(BrowserRunContext);
   const working = loading && active;
@@ -100,26 +102,26 @@ export function BrowserToolCard({
           <Globe2 size={21} color={colors.blueDark} />
         </View>
         <View style={{ flex: 1, gap: 1 }}>
-          <Text style={[s.text, { fontWeight: "600" }]}>Browser</Text>
+          <Text style={[s.text, { fontWeight: "600" }]}>{t("Browser")}</Text>
           <Text numberOfLines={1} style={[s.small, { fontSize: 12 }]}>
             {working
-              ? "Reading the page…"
+              ? t("Reading the page…")
               : loading
-                ? "Browsing paused"
+                ? t("Browsing paused")
                 : failure
-                  ? "Couldn’t read the page"
-                  : siteLabel(visited?.url)}
+                  ? t("Couldn’t read the page")
+                  : t(siteLabel(visited?.url))}
           </Text>
         </View>
         {working ? (
           <ActivityIndicator size="small" color={colors.blueDark} />
         ) : visited ? (
-          <Check size={17} color="#47896C" accessibilityLabel="Page read" />
+          <Check size={17} color="#47896C" accessibilityLabel={t("Page read")} />
         ) : null}
       </View>
       {preview ? (
         <Image
-          accessibilityLabel={`Browser preview: ${visited?.title}`}
+          accessibilityLabel={t("Browser preview: {0}", { "0": visited?.title })}
           source={{ uri: api.url(preview) }}
           style={{ width: "100%", aspectRatio: 1.7, borderRadius: 12, backgroundColor: "#FFF" }}
           resizeMode="contain"
@@ -128,7 +130,7 @@ export function BrowserToolCard({
       ) : (
         <View style={{ backgroundColor: "#FAFAFB", borderRadius: 12, padding: 21, gap: 12 }}>
           <Text numberOfLines={2} style={[s.text, { fontSize: 14 }]}>
-            {visited?.title || siteLabel(url)}
+            {t(visited?.title || siteLabel(url))}
           </Text>
           {working ? (
             <View style={{ gap: 8 }}>
@@ -142,14 +144,14 @@ export function BrowserToolCard({
           ) : visited ? (
             <Text style={s.small}>
               {browser && browser.url !== visited.url
-                ? "Page visited. The browser has moved on."
+                ? t("Page visited. The browser has moved on.")
                 : browser?.status === "closed"
-                  ? "Session saved. Take control to reopen it."
+                  ? t("Session saved. Take control to reopen it.")
                   : browser?.status === "error"
-                    ? "Session needs attention. Take control to reconnect."
+                    ? t("Session needs attention. Take control to reconnect.")
                     : previewFailed
-                      ? "Preview unavailable. You can still take control."
-                      : "Connecting to the saved session…"}
+                      ? t("Preview unavailable. You can still take control.")
+                      : t("Connecting to the saved session…")}
             </Text>
           ) : null}
         </View>
@@ -162,12 +164,12 @@ export function BrowserToolCard({
           onPress={() => browser && open({ type: "browser", browser })}
           style={{ backgroundColor: "#F9F9FA", minHeight: 38, paddingVertical: 8 }}
         >
-          Take control
+          {t("Take control")}
         </Button>
       )}
       {!!error && (
         <Button small icon={RotateCw} onPress={() => setRetry((attempt) => attempt + 1)}>
-          Reconnect preview
+          {t("Reconnect preview")}
         </Button>
       )}
     </Card>

@@ -34,6 +34,7 @@ import type {
   RunEvent,
 } from "../../../packages/domain/src/agent";
 import { useAgentWorkspace } from "./agent-workspace";
+import { getLocale, setLanguage, t, useLanguage } from "./i18n";
 import { ActivityScreen, ConnectionsScreen } from "./screens";
 import {
   Button,
@@ -54,17 +55,17 @@ import {
 import { useWorkspace } from "./workspace";
 
 export function statusLabel(value: string) {
-  return value.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
+  return t(value.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase()));
 }
 function stamp(value?: string) {
   return value
-    ? new Date(value).toLocaleString(undefined, {
+    ? new Date(value).toLocaleString(getLocale(), {
         month: "short",
         day: "numeric",
         hour: "numeric",
         minute: "2-digit",
       })
-    : "Not checked yet";
+    : t("Not checked yet");
 }
 function errorText(e: unknown) {
   return e instanceof Error ? e.message : String(e);
@@ -73,6 +74,7 @@ function activeTask(task: AgentTask) {
   return !["succeeded", "failed", "cancelled"].includes(task.status);
 }
 export function AgentStatus() {
+  useLanguage();
   const { data, error, refresh } = useAgentWorkspace();
   if (data?.worker.running && !error) return null;
   return (
@@ -80,12 +82,14 @@ export function AgentStatus() {
       <ErrorNotice error={error ? `Agent updates unavailable. ${error}` : ""} />
       {!!error && (
         <Button small onPress={() => void refresh().catch(() => {})}>
-          Reconnect agent
+          {t("Reconnect agent")}
         </Button>
       )}
       {!data && !error && <ActivityIndicator color={colors.blueDark} />}
       {data && !data.worker.running && (
-        <Text style={s.small}>Worker is offline. Saved work will continue when it reconnects.</Text>
+        <Text style={s.small}>
+          {t("Worker is offline. Saved work will continue when it reconnects.")}
+        </Text>
       )}
     </View>
   );
@@ -99,6 +103,7 @@ export function TaskCard({
   compact?: boolean;
   onOpen?: () => void;
 }) {
+  useLanguage();
   const { open } = useWorkspace();
   const done = task.plan.filter((step) => step.status === "succeeded").length;
   const next = task.plan.find((step) => ["running", "waiting"].includes(step.status));
@@ -106,7 +111,7 @@ export function TaskCard({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`Open task: ${task.title}`}
+      accessibilityLabel={t("Open task: {0}", { "0": task.title })}
       onPress={() => {
         onOpen?.();
         open({ type: "task", taskId: task.id });
@@ -132,8 +137,12 @@ export function TaskCard({
           <View style={{ flex: 1, gap: 4 }}>
             <Text style={s.heading}>{task.title}</Text>
             <Text style={s.small}>
-              {statusLabel(task.status)}
-              {task.plan.length ? ` · ${done}/${task.plan.length} steps` : ""}
+              {t("{0}{1}", {
+                "0": statusLabel(task.status),
+                "1": task.plan.length
+                  ? t(" · {0}/{1} steps", { 0: done, 1: task.plan.length })
+                  : "",
+              })}
             </Text>
           </View>
           <ChevronRight size={17} color={colors.muted} />
@@ -152,12 +161,12 @@ export function TaskCard({
         )}
         {(task.question || task.result || task.error || next?.title) && (
           <Text numberOfLines={compact ? 2 : 4} style={s.muted}>
-            {task.question || task.error || resultSummary(task.result || next?.title || "")}
+            {t(task.question || task.error || resultSummary(task.result || next?.title || ""))}
           </Text>
         )}
         {waiting && (
           <Text style={[s.small, { color: colors.blueDark, fontWeight: "600" }]}>
-            {task.status === "waiting_approval" ? "Review requested" : "Your input is needed"}
+            {task.status === "waiting_approval" ? t("Review requested") : t("Your input is needed")}
           </Text>
         )}
       </Card>
@@ -165,6 +174,7 @@ export function TaskCard({
   );
 }
 export function ChatWork() {
+  useLanguage();
   const { data } = useAgentWorkspace();
   const tasks = [...(data?.tasks || [])]
     .filter(activeTask)
@@ -180,6 +190,7 @@ export function ChatWork() {
   );
 }
 export function AgentActivityScreen() {
+  useLanguage();
   const { data } = useAgentWorkspace();
   const [filter, setFilter] = useState("All");
   const tasks = [...(data?.tasks || [])]
@@ -194,7 +205,7 @@ export function AgentActivityScreen() {
       <View style={[s.row, { gap: 8 }]}>
         {["All", "In progress", "Finished"].map((item) => (
           <Button key={item} small primary={filter === item} onPress={() => setFilter(item)}>
-            {item}
+            {t(item)}
           </Button>
         ))}
       </View>
@@ -204,16 +215,17 @@ export function AgentActivityScreen() {
       {!tasks.length && (
         <Empty
           icon={ListChecks}
-          title="A place for the work"
-          detail="Delegate a task in Chat. Its plan, progress and results stay here."
+          title={t("A place for the work")}
+          detail={t("Delegate a task in Chat. Its plan, progress and results stay here.")}
         />
       )}
-      <SectionHeading title="Reviews & receipts" />
+      <SectionHeading title={t("Reviews & receipts")} />
       <ActivityScreen />
     </View>
   );
 }
 export function EvidenceList({ items }: { items: Evidence[] }) {
+  useLanguage();
   const { workspace, open } = useWorkspace();
   const [error, setError] = useState("");
   return (
@@ -223,9 +235,9 @@ export function EvidenceList({ items }: { items: Evidence[] }) {
           key={item.id}
           style={{ borderLeftWidth: 2, borderLeftColor: colors.blue, paddingLeft: 12, gap: 4 }}
         >
-          <Text style={[s.small, { color: colors.text, fontWeight: "600" }]}>{item.title}</Text>
+          <Text style={[s.small, { color: colors.text, fontWeight: "600" }]}>{t(item.title)}</Text>
           <Text selectable style={s.small}>
-            {item.excerpt}
+            {t(item.excerpt)}
           </Text>
           {item.url && /^https?:\/\//i.test(item.url) && (
             <Button
@@ -234,7 +246,7 @@ export function EvidenceList({ items }: { items: Evidence[] }) {
                 void Linking.openURL(item.url || "").catch((e) => setError(errorText(e)))
               }
             >
-              Open source
+              {t("Open source")}
             </Button>
           )}
           {item.kind === "mail" && workspace.mail.some((mail) => mail.id === item.id) && (
@@ -245,7 +257,7 @@ export function EvidenceList({ items }: { items: Evidence[] }) {
                 if (mail) open({ type: "mail", mail });
               }}
             >
-              View email
+              {t("View email")}
             </Button>
           )}
           {item.kind === "file" && workspace.files.some((file) => file.id === item.id) && (
@@ -256,7 +268,7 @@ export function EvidenceList({ items }: { items: Evidence[] }) {
                 if (file) open({ type: "file", file });
               }}
             >
-              View file
+              {t("View file")}
             </Button>
           )}
         </View>
@@ -266,6 +278,7 @@ export function EvidenceList({ items }: { items: Evidence[] }) {
   );
 }
 export function TaskDetail({ taskId }: { taskId: string }) {
+  useLanguage();
   const { api, workspace, close, open, refresh: refreshWorkspace } = useWorkspace();
   const { data, mutate } = useAgentWorkspace();
   const [detail, setDetail] = useState<{
@@ -374,9 +387,11 @@ export function TaskDetail({ taskId }: { taskId: string }) {
     .filter(Boolean);
   return (
     <Sheet
-      title={task?.title || "Task"}
+      title={t(task?.title || "Task")}
       subtitle={
-        task ? `${statusLabel(task.status)} · ${stamp(task.updatedAt)}` : "Loading saved progress…"
+        task
+          ? t("{0} · {1}", { "0": statusLabel(task.status), "1": stamp(task.updatedAt) })
+          : t("Loading saved progress…")
       }
       onClose={close}
     >
@@ -386,13 +401,17 @@ export function TaskDetail({ taskId }: { taskId: string }) {
       ) : (
         <View style={{ gap: 20 }}>
           <Text selectable style={s.text}>
-            {task.prompt}
+            {t(task.prompt)}
           </Text>
           {task.milestoneId && data && (
             <Text style={s.muted}>
               {milestone?.title
-                ? `Milestone: ${milestone.title}. Completion is tracked manually in Goals.`
-                : "The linked milestone is no longer available. This task and its results are still accessible."}
+                ? t("Milestone: {0}. Completion is tracked manually in Goals.", {
+                    "0": milestone.title,
+                  })
+                : t(
+                    "The linked milestone is no longer available. This task and its results are still accessible.",
+                  )}
             </Text>
           )}
           <View style={[s.row, { gap: 8, flexWrap: "wrap" }]}>
@@ -405,7 +424,7 @@ export function TaskDetail({ taskId }: { taskId: string }) {
                 busy={busy}
                 onPress={() => void act("control", { action: "pause" })}
               >
-                Pause
+                {t("Pause")}
               </Button>
             )}
             {task.status === "paused" && (
@@ -415,7 +434,7 @@ export function TaskDetail({ taskId }: { taskId: string }) {
                 busy={busy}
                 onPress={() => void act("control", { action: "resume" })}
               >
-                Resume
+                {t("Resume")}
               </Button>
             )}
             {task.status === "failed" && (
@@ -425,7 +444,7 @@ export function TaskDetail({ taskId }: { taskId: string }) {
                 busy={busy}
                 onPress={() => void act("control", { action: "retry" })}
               >
-                Retry task
+                {t("Retry task")}
               </Button>
             )}
             {activeTask(task) && (
@@ -436,36 +455,38 @@ export function TaskDetail({ taskId }: { taskId: string }) {
                 busy={busy}
                 onPress={() => void act("control", { action: "cancel" })}
               >
-                Cancel task
+                {t("Cancel task")}
               </Button>
             )}
           </View>
           {task.status === "waiting_approval" && (
             <Card style={{ backgroundColor: colors.lavender, gap: 12 }}>
-              <Text style={s.heading}>Ready for your review</Text>
-              <Text style={s.muted}>Review the exact action and account before it proceeds.</Text>
+              <Text style={s.heading}>{t("Ready for your review")}</Text>
+              <Text style={s.muted}>
+                {t("Review the exact action and account before it proceeds.")}
+              </Text>
               <Button primary busy={busy} onPress={() => void review()}>
-                Review action
+                {t("Review action")}
               </Button>
             </Card>
           )}
           {task.status === "waiting_input" && (
             <Card style={{ backgroundColor: colors.sky, gap: 10 }}>
-              <Text style={s.heading}>{task.question || "A detail from you will help"}</Text>
+              <Text style={s.heading}>{t(task.question || "A detail from you will help")}</Text>
               {fieldNames.map((name) =>
                 missing.some(
                   (f) => typeof f === "object" && f && f.name === name && f.type === "checkbox",
                 ) ? (
                   <CheckRow
                     key={name}
-                    label={name.replace(/_/g, " ")}
+                    label={t(name.replace(/_/g, " "))}
                     checked={Boolean(fields[name])}
                     onPress={() => setFields((current) => ({ ...current, [name]: !current[name] }))}
                   />
                 ) : (
                   <Field
                     key={name}
-                    label={name.replace(/_/g, " ")}
+                    label={t(name.replace(/_/g, " "))}
                     value={String(fields[name] ?? "")}
                     onChangeText={(value) =>
                       setFields((current) => ({ ...current, [name]: value }))
@@ -475,26 +496,26 @@ export function TaskDetail({ taskId }: { taskId: string }) {
               )}
               {!fieldNames.length && (
                 <Field
-                  label="Your answer"
+                  label={t("Your answer")}
                   value={answer}
                   onChangeText={setAnswer}
                   multiline
-                  placeholder="Add the missing details…"
+                  placeholder={t("Add the missing details…")}
                 />
               )}
               {task.kind === "document" && !fieldNames.length && (
                 <>
                   <Button small onPress={() => setShowFieldJson(!showFieldJson)}>
-                    Form field values
+                    {t("Form field values")}
                   </Button>
                   {showFieldJson && (
                     <Field
-                      label="Fields (JSON: field name to value)"
+                      label={t("Fields (JSON: field name to value)")}
                       value={fieldJson}
                       onChangeText={setFieldJson}
                       multiline
                       autoCapitalize="none"
-                      placeholder={'{"full_name":"Your name","consent":true}'}
+                      placeholder={t('{"full_name":"Your name","consent":true}')}
                     />
                   )}
                 </>
@@ -505,13 +526,13 @@ export function TaskDetail({ taskId }: { taskId: string }) {
                 disabled={!answer.trim() && !Object.keys(fields).length && !fieldJson.trim()}
                 onPress={() => void submitInput()}
               >
-                Continue task
+                {t("Continue task")}
               </Button>
             </Card>
           )}
           {!!task.plan.length && (
             <Card style={{ gap: 15 }}>
-              <Text style={s.heading}>Plan</Text>
+              <Text style={s.heading}>{t("Plan")}</Text>
               {task.plan.map((step, index) => (
                 <View key={step.id} style={[s.row, { gap: 10, alignItems: "flex-start" }]}>
                   <Text
@@ -520,13 +541,15 @@ export function TaskDetail({ taskId }: { taskId: string }) {
                       { color: step.status === "succeeded" ? colors.blueDark : colors.muted },
                     ]}
                   >
-                    {step.status === "succeeded" ? "✓" : `${index + 1}.`}
+                    {step.status === "succeeded" ? t("✓") : t("{0}.", { "0": index + 1 })}
                   </Text>
                   <View style={{ flex: 1, gap: 3 }}>
-                    <Text style={s.text}>{step.title}</Text>
+                    <Text style={s.text}>{t(step.title)}</Text>
                     <Text style={s.small}>
-                      {statusLabel(step.status)}
-                      {step.detail ? ` · ${step.detail}` : ""}
+                      {t("{0}{1}", {
+                        "0": statusLabel(step.status),
+                        "1": step.detail ? ` · ${step.detail}` : "",
+                      })}
                     </Text>
                   </View>
                 </View>
@@ -536,18 +559,18 @@ export function TaskDetail({ taskId }: { taskId: string }) {
           {!!task.result && (
             <Card style={{ backgroundColor: colors.green }}>
               <Text selectable style={s.text}>
-                {resultSummary(task.result)}
+                {t(resultSummary(task.result))}
               </Text>
             </Card>
           )}
           <ErrorNotice error={task.error ?? undefined} />
           {detail?.browsers?.map((browser) => (
             <Card key={browser.id} style={{ gap: 10 }}>
-              <Text style={s.heading}>{browser.title || "Agent browser"}</Text>
-              <Text style={s.small}>{browser.url}</Text>
+              <Text style={s.heading}>{t(browser.title || "Agent browser")}</Text>
+              <Text style={s.small}>{t(browser.url)}</Text>
               {browser.status === "active" && browser.previewUrl && (
                 <Image
-                  accessibilityLabel="Agent browser preview"
+                  accessibilityLabel={t("Agent browser preview")}
                   source={{ uri: api.url(browser.previewUrl) }}
                   style={{ width: "100%", aspectRatio: 1.6, borderRadius: 12 }}
                 />
@@ -571,8 +594,8 @@ export function TaskDetail({ taskId }: { taskId: string }) {
                 }}
               >
                 {["running", "scheduled", "queued"].includes(task.status)
-                  ? "Pause and open browser"
-                  : "Open browser"}
+                  ? t("Pause and open browser")
+                  : t("Open browser")}
               </Button>
             </Card>
           ))}
@@ -580,7 +603,7 @@ export function TaskDetail({ taskId }: { taskId: string }) {
             <LinkRow
               key={file.id}
               title={file.name}
-              detail={`${file.pageCount} pages · PDF`}
+              detail={t("{0} pages · PDF", { "0": file.pageCount })}
               icon={FileText}
               onPress={() => open({ type: "file", file })}
             />
@@ -594,27 +617,27 @@ export function TaskDetail({ taskId }: { taskId: string }) {
           ))}
           {!!task.evidence.length && (
             <View style={{ gap: 14 }}>
-              <Text style={s.heading}>Sources</Text>
+              <Text style={s.heading}>{t("Sources")}</Text>
               <EvidenceList items={task.evidence} />
             </View>
           )}
-          <Text style={s.heading}>Timeline</Text>
+          <Text style={s.heading}>{t("Timeline")}</Text>
           {detail?.events.map((event) => (
             <View
               key={event.id}
               style={{ gap: 4, paddingLeft: 14, borderLeftWidth: 2, borderLeftColor: colors.line }}
             >
               <Text style={s.small}>
-                {stamp(event.date)} · {statusLabel(event.kind)}
+                {t("{0} · {1}", { "0": stamp(event.date), "1": statusLabel(event.kind) })}
               </Text>
-              <Text style={s.text}>{event.title}</Text>
+              <Text style={s.text}>{t(event.title)}</Text>
               <Text selectable style={s.muted}>
-                {event.detail}
+                {t(event.detail)}
               </Text>
             </View>
           ))}
           {!detail?.events.length && (
-            <Text style={s.muted}>The worker will record each step here.</Text>
+            <Text style={s.muted}>{t("The worker will record each step here.")}</Text>
           )}
         </View>
       )}
@@ -636,21 +659,22 @@ function display(value: unknown): string {
         : JSON.stringify(value, null, 2) || "";
 }
 export function ArtifactCard({ artifact }: { artifact: AgentArtifact }) {
+  useLanguage();
   const [expanded, setExpanded] = useState(false);
   if (artifact.kind === "finance") return <FinanceArtifact artifact={artifact} />;
   const rows = Object.entries(artifact.data);
   return (
     <Card style={{ gap: 13, backgroundColor: colors.card }}>
       <View style={s.between}>
-        <Text style={s.heading}>{artifact.title}</Text>
-        <Chip>{statusLabel(artifact.kind)}</Chip>
+        <Text style={s.heading}>{t(artifact.title)}</Text>
+        <Chip>{t(statusLabel(artifact.kind))}</Chip>
       </View>
       <Text selectable style={s.muted}>
-        {artifact.summary}
+        {t(artifact.summary)}
       </Text>
       {(expanded ? rows : rows.slice(0, 4)).map(([key, value]) => (
         <View key={key} style={{ gap: 6 }}>
-          <Text style={s.label}>{key.replace(/_/g, " ")}</Text>
+          <Text style={s.label}>{t(key.replace(/_/g, " "))}</Text>
           {Array.isArray(value) ? (
             value.slice(0, expanded ? 100 : 5).map((item) => {
               const row = record(item);
@@ -665,10 +689,12 @@ export function ArtifactCard({ artifact }: { artifact: AgentArtifact }) {
                 >
                   <Text selectable style={s.text}>
                     {row
-                      ? Object.entries(row)
-                          .map(([name, val]) => `${name}: ${display(val)}`)
-                          .join(" · ")
-                      : display(item)}
+                      ? t(
+                          Object.entries(row)
+                            .map(([name, val]) => `${name}: ${display(val)}`)
+                            .join(" · "),
+                        )
+                      : t(display(item))}
                   </Text>
                 </View>
               );
@@ -676,26 +702,27 @@ export function ArtifactCard({ artifact }: { artifact: AgentArtifact }) {
           ) : record(value) ? (
             Object.entries(record(value) || {}).map(([name, val]) => (
               <View key={name} style={s.between}>
-                <Text style={s.muted}>{name}</Text>
+                <Text style={s.muted}>{t(name)}</Text>
                 <Text selectable style={s.text}>
-                  {display(val)}
+                  {t(display(val))}
                 </Text>
               </View>
             ))
           ) : (
             <Text selectable style={[s.text, { fontSize: typeof value === "number" ? 24 : 14 }]}>
-              {display(value)}
+              {t(display(value))}
             </Text>
           )}
         </View>
       ))}
       <Button small onPress={() => setExpanded(!expanded)}>
-        {expanded ? "Show summary" : "Explore full result"}
+        {expanded ? t("Show summary") : t("Explore full result")}
       </Button>
     </Card>
   );
 }
 function FinanceArtifact({ artifact }: { artifact: AgentArtifact }) {
+  useLanguage();
   const [details, setDetails] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const { mutate } = useAgentWorkspace();
@@ -721,7 +748,7 @@ function FinanceArtifact({ artifact }: { artifact: AgentArtifact }) {
     }
   };
   const amount = (value: unknown) =>
-    Number(value ?? 0).toLocaleString(undefined, {
+    Number(value ?? 0).toLocaleString(getLocale(), {
       minimumFractionDigits: 2,
       maximumFractionDigits: 2,
     });
@@ -735,7 +762,7 @@ function FinanceArtifact({ artifact }: { artifact: AgentArtifact }) {
     >
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`Open finance tracker: ${artifact.title}`}
+        accessibilityLabel={t("Open finance tracker: {0}", { "0": artifact.title })}
         accessibilityState={{ expanded: details }}
         onPress={() => setDetails(!details)}
       >
@@ -761,10 +788,16 @@ function FinanceArtifact({ artifact }: { artifact: AgentArtifact }) {
             </Svg>
           </View>
           <Text style={{ color: "#D4DCFC", fontSize: 11, lineHeight: 18, marginBottom: 20 }}>
-            Read from your imported transactions.{"\n"}
-            {String(period?.from ?? "")} — {String(period?.to ?? "")}
-            {"\n"}
-            {transactions.length} transactions, categorized and summarized.
+            {t(
+              "Read from your imported transactions.{0}{1} — {2}{3}{4} transactions, categorized and summarized.",
+              {
+                "0": "\n",
+                "1": String(period?.from ?? ""),
+                "2": String(period?.to ?? ""),
+                "3": "\n",
+                "4": transactions.length,
+              },
+            )}
           </Text>
           <View style={[s.row, { gap: 7 }]}>
             {(
@@ -778,7 +811,7 @@ function FinanceArtifact({ artifact }: { artifact: AgentArtifact }) {
                 key={key}
                 style={{ flex: 1, padding: 11, borderRadius: 12, backgroundColor: "#1D2025" }}
               >
-                <Text style={{ color: "#A4A7AD", fontSize: 9 }}>{label}</Text>
+                <Text style={{ color: "#A4A7AD", fontSize: 9 }}>{t(label)}</Text>
                 <Text
                   selectable
                   numberOfLines={1}
@@ -791,33 +824,35 @@ function FinanceArtifact({ artifact }: { artifact: AgentArtifact }) {
                     marginTop: 5,
                   }}
                 >
-                  {amount(artifact.data[key])}
+                  {t(amount(artifact.data[key]))}
                 </Text>
-                <Text style={{ color: "#7E8289", fontSize: 8, marginTop: 4 }}>source currency</Text>
+                <Text style={{ color: "#7E8289", fontSize: 8, marginTop: 4 }}>
+                  {t("source currency")}
+                </Text>
               </View>
             ))}
           </View>
         </View>
         <View style={[s.row, { gap: 11, paddingHorizontal: 8, paddingTop: 13, paddingBottom: 4 }]}>
-          <Text style={{ fontSize: 25 }}>💸</Text>
+          <Text style={{ fontSize: 25 }}>{t("💸")}</Text>
           <View style={{ flex: 1, gap: 2 }}>
-            <Text style={[s.text, { fontWeight: "600" }]}>Finance tracker</Text>
-            <Text style={s.small}>Spending, savings, and a plan for what’s next.</Text>
+            <Text style={[s.text, { fontWeight: "600" }]}>{t("Finance tracker")}</Text>
+            <Text style={s.small}>{t("Spending, savings, and a plan for what’s next.")}</Text>
           </View>
           <ChevronRight size={17} color={colors.muted} />
         </View>
       </Pressable>
       {details && (
         <View style={{ gap: 16, padding: 10 }}>
-          <Text style={s.label}>Where your money went</Text>
+          <Text style={s.label}>{t("Where your money went")}</Text>
           {categories.map((category) => {
             const row = record(category);
             if (!row) return null;
             return (
               <View key={String(row.name)} style={{ gap: 8 }}>
                 <View style={s.between}>
-                  <Text style={s.text}>{String(row.name)}</Text>
-                  <Text style={s.text}>{amount(row.amount)}</Text>
+                  <Text style={s.text}>{t(String(row.name))}</Text>
+                  <Text style={s.text}>{t(amount(row.amount))}</Text>
                 </View>
                 <View style={{ height: 7, backgroundColor: "#DFE8EB", borderRadius: 8 }}>
                   <View
@@ -833,17 +868,17 @@ function FinanceArtifact({ artifact }: { artifact: AgentArtifact }) {
             );
           })}
           <Text style={s.small}>
-            Amounts use your source currency. This summary covers the imported dates.
+            {t("Amounts use your source currency. This summary covers the imported dates.")}
           </Text>
           {goalSaved ? (
-            <Text style={s.text}>Your savings goal is saved in Goals.</Text>
+            <Text style={s.text}>{t("Your savings goal is saved in Goals.")}</Text>
           ) : (
             <View style={{ gap: 10 }}>
               <Field
-                label="Turn this into a savings goal"
+                label={t("Turn this into a savings goal")}
                 value={goalTitle}
                 onChangeText={setGoalTitle}
-                placeholder="What would you like to save for?"
+                placeholder={t("What would you like to save for?")}
               />
               <ErrorNotice error={goalError} />
               <Button
@@ -852,12 +887,12 @@ function FinanceArtifact({ artifact }: { artifact: AgentArtifact }) {
                 disabled={!goalTitle.trim()}
                 onPress={() => void saveGoal()}
               >
-                Create savings goal
+                {t("Create savings goal")}
               </Button>
             </View>
           )}
           <Button small onPress={() => setExpanded(!expanded)}>
-            {expanded ? "Hide transactions" : "View transactions"}
+            {expanded ? t("Hide transactions") : t("View transactions")}
           </Button>
           {expanded &&
             transactions.slice(0, 100).map((transaction) => {
@@ -865,18 +900,18 @@ function FinanceArtifact({ artifact }: { artifact: AgentArtifact }) {
               return row ? (
                 <View key={String(row.id ?? display(row))} style={s.between}>
                   <View style={{ flex: 1 }}>
-                    <Text style={s.text}>{String(row.description)}</Text>
+                    <Text style={s.text}>{t(String(row.description))}</Text>
                     <Text style={s.small}>
-                      {String(row.date)} · {String(row.category)}
+                      {t("{0} · {1}", { "0": String(row.date), "1": String(row.category) })}
                     </Text>
                   </View>
-                  <Text style={s.text}>{amount(row.amount)}</Text>
+                  <Text style={s.text}>{t(amount(row.amount))}</Text>
                 </View>
               ) : null;
             })}
           {expanded && transactions.length > 100 && (
             <Text style={s.small}>
-              Showing the first 100 transactions. The totals include every row.
+              {t("Showing the first 100 transactions. The totals include every row.")}
             </Text>
           )}
         </View>
@@ -885,6 +920,7 @@ function FinanceArtifact({ artifact }: { artifact: AgentArtifact }) {
   );
 }
 export function DelegateSheet({ goalId, milestoneId }: { goalId?: string; milestoneId?: string }) {
+  useLanguage();
   const { workspace, close, open } = useWorkspace();
   const { data, delegate } = useAgentWorkspace();
   const goal = data?.goals.find((item) => item.id === goalId);
@@ -933,53 +969,56 @@ export function DelegateSheet({ goalId, milestoneId }: { goalId?: string; milest
   }
   return (
     <Sheet
-      title="Hand over an outcome"
-      subtitle="OpenFuse saves a plan and keeps working on the server."
+      title={t("Hand over an outcome")}
+      subtitle={t("OpenFuse saves a plan and keeps working on the server.")}
       onClose={close}
     >
       {milestoneId && (
         <Text style={[s.muted, { marginBottom: 16 }]}>
           {milestone
-            ? `${goal?.title} · ${milestone.title}. Mark this milestone complete when you are satisfied with the result.`
-            : "This milestone is no longer available."}
+            ? t("{0} · {1}. Mark this milestone complete when you are satisfied with the result.", {
+                "0": goal?.title,
+                "1": milestone.title,
+              })
+            : t("This milestone is no longer available.")}
         </Text>
       )}
       <View style={[s.row, { flexWrap: "wrap", gap: 8, marginBottom: 20 }]}>
         {(["plan", "document", "finance", "agent"] as const).map((item) => (
           <Button small primary={kind === item} key={item} onPress={() => setKind(item)}>
-            {item === "agent" ? "General task" : statusLabel(item)}
+            {item === "agent" ? t("General task") : t(statusLabel(item))}
           </Button>
         ))}
       </View>
       <Field
-        label="What would you like done?"
+        label={t("What would you like done?")}
         value={prompt}
         onChangeText={setPrompt}
         multiline
         placeholder={
           kind === "document"
-            ? "Fill the attached form and prepare a reply for my review"
+            ? t("Fill the attached form and prepare a reply for my review")
             : kind === "finance"
-              ? "Summarize my spending and suggest a savings plan"
-              : "Make a practical plan for my week"
+              ? t("Summarize my spending and suggest a savings plan")
+              : t("Make a practical plan for my week")
         }
       />
       {kind === "document" && (
         <View style={{ gap: 8, marginBottom: 18 }}>
-          <Text style={s.heading}>Choose the email with the PDF</Text>
+          <Text style={s.heading}>{t("Choose the email with the PDF")}</Text>
           {workspace.mail
             .filter((mail) => mail.attachments.length)
             .map((mail) => (
               <CheckRow
                 key={mail.id}
                 checked={mail.id === messageId}
-                label={`${mail.subject} · ${mail.sender}`}
+                label={t("{0} · {1}", { "0": mail.subject, "1": mail.sender })}
                 onPress={() => setMessageId(mail.id)}
               />
             ))}
           {!workspace.mail.some((mail) => mail.attachments.length) && (
             <Text style={s.muted}>
-              Connect mail in Apps and select a message with a PDF attachment.
+              {t("Connect mail in Apps and select a message with a PDF attachment.")}
             </Text>
           )}
         </View>
@@ -987,12 +1026,12 @@ export function DelegateSheet({ goalId, milestoneId }: { goalId?: string; milest
       {kind === "finance" && (
         <>
           <Field
-            label="Transaction CSV"
+            label={t("Transaction CSV")}
             value={csv}
             onChangeText={setCsv}
             multiline
             autoCapitalize="none"
-            placeholder={"date,description,amount,category\n2026-09-01,Groceries,54.20,Food"}
+            placeholder={t("date,description,amount,category\n2026-09-01,Groceries,54.20,Food")}
           />
           {workspace.mode === "sample" && (
             <Button
@@ -1002,19 +1041,21 @@ export function DelegateSheet({ goalId, milestoneId }: { goalId?: string; milest
                 )
               }
             >
-              Try example transactions
+              {t("Try example transactions")}
             </Button>
           )}
           <Text style={[s.small, { marginVertical: 12 }]}>
-            Positive amounts are expenses; negative amounts are income. Imported data only. No bank
-            connection is implied.
+            {t(
+              "Positive amounts are expenses; negative amounts are income. Imported data only. No bank connection is implied.",
+            )}
           </Text>
         </>
       )}
       {kind === "agent" && !workspace.runtime.configured && (
         <Text style={[s.muted, { marginBottom: 16 }]}>
-          General tasks and plans require a configured model. Document jobs, page watches and
-          spending summaries have guided workflows.
+          {t(
+            "General tasks and plans require a configured model. Document jobs, page watches and spending summaries have guided workflows.",
+          )}
         </Text>
       )}
       <ErrorNotice error={error} />
@@ -1029,12 +1070,13 @@ export function DelegateSheet({ goalId, milestoneId }: { goalId?: string; milest
         }
         onPress={() => void submit()}
       >
-        Delegate task
+        {t("Delegate task")}
       </Button>
     </Sheet>
   );
 }
 export function IdeasScreen() {
+  useLanguage();
   const { data, mutate } = useAgentWorkspace();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -1054,9 +1096,9 @@ export function IdeasScreen() {
     <View style={{ gap: 20 }}>
       <AgentStatus />
       <View style={s.between}>
-        <Text style={s.small}>Inspired by your connected apps</Text>
+        <Text style={s.small}>{t("Inspired by your connected apps")}</Text>
         <Button small icon={RefreshCw} busy={busy} onPress={() => void refreshIdeas()}>
-          Find ideas
+          {t("Find ideas")}
         </Button>
       </View>
       <ErrorNotice error={error} />
@@ -1066,16 +1108,18 @@ export function IdeasScreen() {
       {!ideas.length && (
         <Empty
           icon={Lightbulb}
-          title="Room for a good idea"
-          detail="Find ideas from the sources you have granted access to. Each suggestion includes its evidence."
+          title={t("Room for a good idea")}
+          detail={t(
+            "Find ideas from the sources you have granted access to. Each suggestion includes its evidence.",
+          )}
         />
       )}
       {(data?.ideas || [])
         .filter((idea) => idea.status === "accepted")
         .map((idea) => (
           <Card key={idea.id} style={{ gap: 7 }}>
-            <Text style={s.heading}>{idea.title}</Text>
-            <Chip tint={colors.green}>Started</Chip>
+            <Text style={s.heading}>{t(idea.title)}</Text>
+            <Chip tint={colors.green}>{t("Started")}</Chip>
             {!!idea.taskId && <TaskLink taskId={idea.taskId} />}
           </Card>
         ))}
@@ -1083,6 +1127,7 @@ export function IdeasScreen() {
   );
 }
 function TaskLink({ taskId, onOpen }: { taskId: string; onOpen?: () => void }) {
+  useLanguage();
   const { open } = useWorkspace();
   return (
     <Button
@@ -1093,11 +1138,12 @@ function TaskLink({ taskId, onOpen }: { taskId: string; onOpen?: () => void }) {
         open({ type: "task", taskId });
       }}
     >
-      View task
+      {t("View task")}
     </Button>
   );
 }
 function IdeaCard({ idea }: { idea: Idea }) {
+  useLanguage();
   const { mutate } = useAgentWorkspace();
   const { open } = useWorkspace();
   const [expanded, setExpanded] = useState(false);
@@ -1121,25 +1167,25 @@ function IdeaCard({ idea }: { idea: Idea }) {
     <View style={{ paddingVertical: 18, borderBottomWidth: 1, borderBottomColor: colors.line }}>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`View idea: ${idea.title}`}
+        accessibilityLabel={t("View idea: {0}", { "0": t(idea.title) })}
         accessibilityState={{ expanded }}
         onPress={() => setExpanded(!expanded)}
         style={{ flexDirection: "row", gap: 14 }}
       >
         <Text style={{ fontSize: 27, width: 34, paddingTop: 3 }}>
           {/document|permission|form/i.test(idea.title)
-            ? "📋"
+            ? t("📋")
             : /money|spend|saving/i.test(idea.title)
-              ? "💸"
+              ? t("💸")
               : /goal|plan|training/i.test(idea.title)
-                ? "👟"
+                ? t("👟")
                 : /dinner|table/i.test(idea.title)
-                  ? "🍽️"
-                  : "💡"}
+                  ? t("🍽️")
+                  : t("💡")}
         </Text>
         <View style={{ flex: 1, gap: 5 }}>
-          <Text style={[s.heading, { fontSize: 16, lineHeight: 23 }]}>{idea.title}</Text>
-          <Text style={s.muted}>{idea.reason}</Text>
+          <Text style={[s.heading, { fontSize: 16, lineHeight: 23 }]}>{t(idea.title)}</Text>
+          <Text style={s.muted}>{t(idea.reason)}</Text>
         </View>
       </Pressable>
       {expanded && (
@@ -1147,7 +1193,7 @@ function IdeaCard({ idea }: { idea: Idea }) {
           <EvidenceList items={idea.evidence} />
           {editing && (
             <Field
-              label="What should OpenFuse do?"
+              label={t("What should OpenFuse do?")}
               value={prompt}
               onChangeText={setPrompt}
               multiline
@@ -1161,13 +1207,13 @@ function IdeaCard({ idea }: { idea: Idea }) {
               disabled={!prompt.trim()}
               onPress={() => void act("accept")}
             >
-              Start this
+              {t("Start this")}
             </Button>
             <Button disabled={busy} onPress={() => setEditing(!editing)}>
-              {editing ? "Keep edits" : "Edit"}
+              {editing ? t("Keep edits") : t("Edit")}
             </Button>
             <Button disabled={busy} onPress={() => void act("dismiss")}>
-              Dismiss
+              {t("Dismiss")}
             </Button>
           </View>
         </View>
@@ -1176,6 +1222,7 @@ function IdeaCard({ idea }: { idea: Idea }) {
   );
 }
 export function GoalsScreen() {
+  useLanguage();
   const { data } = useAgentWorkspace();
   const [adding, setAdding] = useState<string>();
   const [selectedGoal, setSelectedGoal] = useState<string>();
@@ -1200,27 +1247,27 @@ export function GoalsScreen() {
                 backgroundColor: "#24A46B",
               }}
             />
-            <Text style={[s.heading, { color: "#189A58" }]}>Tracking</Text>
+            <Text style={[s.heading, { color: "#189A58" }]}>{t("Tracking")}</Text>
           </View>
           <Button small icon={Plus} onPress={() => setAdding("Tracking")}>
-            Track
+            {t("Track")}
           </Button>
         </View>
         {(showAll ? monitors : monitors.slice(0, 3)).map((item) => (
           <Pressable
             key={item.id}
             accessibilityRole="button"
-            accessibilityLabel={`Open tracking: ${item.title}`}
+            accessibilityLabel={t("Open tracking: {0}", { "0": item.title })}
             onPress={() => setSelectedMonitor(item.id)}
             style={[s.row, { gap: 12, paddingVertical: 13 }]}
           >
             <Square size={21} color="#A7AAAC" />
             <View style={{ flex: 1, gap: 4 }}>
-              <Text style={s.text}>{item.title}</Text>
+              <Text style={s.text}>{t(item.title)}</Text>
               <Text numberOfLines={1} style={s.muted}>
                 {item.status === "active"
-                  ? `Checking every ${item.intervalMinutes} minutes`
-                  : statusLabel(item.status)}
+                  ? t("Checking every {0} minutes", { "0": item.intervalMinutes })
+                  : t(statusLabel(item.status))}
               </Text>
             </View>
             <ChevronRight size={18} color="#A3A6A8" />
@@ -1228,12 +1275,12 @@ export function GoalsScreen() {
         ))}
         {!monitors.length && (
           <Text style={[s.muted, { paddingVertical: 10 }]}>
-            Ticket prices, a reservation, a page you’re watching.
+            {t("Ticket prices, a reservation, a page you’re watching.")}
           </Text>
         )}
         {monitors.length > 3 && (
           <Button small onPress={() => setShowAll(!showAll)}>
-            {showAll ? "Show less" : `Show ${monitors.length - 3} more`}
+            {showAll ? t("Show less") : t("Show {0} more", { "0": monitors.length - 3 })}
           </Button>
         )}
       </View>
@@ -1250,13 +1297,13 @@ export function GoalsScreen() {
               backgroundColor: "#3D9BDE",
             }}
           />
-          <Text style={[s.heading, { color: colors.blueDark }]}>Goals</Text>
+          <Text style={[s.heading, { color: colors.blueDark }]}>{t("Goals")}</Text>
         </View>
         {data?.goals.map((item) => (
           <Pressable
             key={item.id}
             accessibilityRole="button"
-            accessibilityLabel={`Open goal: ${item.title}`}
+            accessibilityLabel={t("Open goal: {0}", { "0": item.title })}
             onPress={() => setSelectedGoal(item.id)}
             style={[s.row, { gap: 12, paddingVertical: 13 }]}
           >
@@ -1266,9 +1313,9 @@ export function GoalsScreen() {
               fill={item.status === "completed" ? colors.green : "transparent"}
             />
             <View style={{ flex: 1, gap: 4 }}>
-              <Text style={s.text}>{item.title}</Text>
+              <Text style={s.text}>{t(item.title)}</Text>
               <Text numberOfLines={2} style={s.muted}>
-                {item.description || statusLabel(item.status)}
+                {t(item.description || statusLabel(item.status))}
               </Text>
             </View>
             <ChevronRight size={18} color="#A3A6A8" />
@@ -1276,12 +1323,12 @@ export function GoalsScreen() {
         ))}
         {!data?.goals.length && (
           <Text style={[s.muted, { paddingVertical: 10 }]}>
-            Big plans start with one small step.
+            {t("Big plans start with one small step.")}
           </Text>
         )}
       </View>
       <View style={{ height: 1, backgroundColor: colors.line }} />
-      <Text style={s.heading}>Create a goal</Text>
+      <Text style={s.heading}>{t("Create a goal")}</Text>
       {[
         { name: "Health", icon: Heart },
         { name: "Relationships", icon: Users },
@@ -1291,18 +1338,18 @@ export function GoalsScreen() {
         <Pressable
           key={item.name}
           accessibilityRole="button"
-          accessibilityLabel={`Create ${item.name.toLowerCase()} goal`}
+          accessibilityLabel={t("Create {0} goal", { "0": t(item.name) })}
           onPress={() => setAdding(item.name)}
           style={[s.row, { gap: 12, minHeight: 38 }]}
         >
           <item.icon size={23} color="#989C9F" />
-          <Text style={[s.text, { flex: 1, color: "#666A6D" }]}>{item.name}</Text>
+          <Text style={[s.text, { flex: 1, color: "#666A6D" }]}>{t(item.name)}</Text>
           <Plus size={18} color="#989C9F" />
         </Pressable>
       ))}
       {adding && (
         <Sheet
-          title={adding === "Tracking" ? "Track something" : "Create a goal"}
+          title={adding === "Tracking" ? t("Track something") : t("Create a goal")}
           onClose={() => setAdding(undefined)}
         >
           {adding === "Tracking" ? (
@@ -1318,7 +1365,7 @@ export function GoalsScreen() {
         </Sheet>
       )}
       {monitor && (
-        <Sheet title={monitor.title} onClose={() => setSelectedMonitor(undefined)}>
+        <Sheet title={t(monitor.title)} onClose={() => setSelectedMonitor(undefined)}>
           <MonitorCard monitor={monitor} onOpenTask={() => setSelectedMonitor(undefined)} />
         </Sheet>
       )}
@@ -1326,6 +1373,7 @@ export function GoalsScreen() {
   );
 }
 function GoalForm({ onDone, category }: { onDone: () => void; category?: string }) {
+  useLanguage();
   const { mutate } = useAgentWorkspace();
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
@@ -1355,31 +1403,32 @@ function GoalForm({ onDone, category }: { onDone: () => void; category?: string 
   return (
     <Card>
       <Field
-        label="Your goal"
+        label={t("Your goal")}
         value={title}
         onChangeText={setTitle}
-        placeholder="Build a three-month emergency fund"
+        placeholder={t("Build a three-month emergency fund")}
       />
       <Field
-        label="What does success look like?"
+        label={t("What does success look like?")}
         value={description}
         onChangeText={setDescription}
         multiline
       />
       <Field
-        label="Milestones (one per line)"
+        label={t("Milestones (one per line)")}
         value={milestones}
         onChangeText={setMilestones}
         multiline
       />
       <ErrorNotice error={error} />
       <Button primary disabled={!title.trim()} busy={busy} onPress={() => void save()}>
-        Create goal
+        {t("Create goal")}
       </Button>
     </Card>
   );
 }
 function GoalCard({ goal, onOpenTask }: { goal: Goal; onOpenTask?: () => void }) {
+  useLanguage();
   const { data, mutate, delegate } = useAgentWorkspace();
   const { open } = useWorkspace();
   const [busy, setBusy] = useState(false);
@@ -1420,18 +1469,18 @@ function GoalCard({ goal, onOpenTask }: { goal: Goal; onOpenTask?: () => void })
       <View style={s.between}>
         <Text style={[s.heading, { flex: 1 }]}>{goal.title}</Text>
         <Chip tint={goal.status === "completed" ? colors.green : colors.sky}>
-          {statusLabel(goal.status)}
+          {t(statusLabel(goal.status))}
         </Chip>
       </View>
       <Text style={s.muted}>{goal.description}</Text>
       <Text style={s.small}>
-        {done} of {goal.milestones.length} milestones
+        {t("{0} of {1} milestones", { "0": done, "1": goal.milestones.length })}
       </Text>
       {goal.milestones.map((milestone) => (
         <View key={milestone.id} style={{ gap: 8 }}>
           <CheckRow
             checked={milestone.done}
-            label={milestone.title}
+            label={t(milestone.title)}
             onPress={() => {
               if (!busy) void update({ done: !milestone.done }, milestone.id);
             }}
@@ -1445,7 +1494,7 @@ function GoalCard({ goal, onOpenTask }: { goal: Goal; onOpenTask?: () => void })
                 open({ type: "delegate", goalId: goal.id, milestoneId: milestone.id });
               }}
             >
-              Delegate
+              {t("Delegate")}
             </Button>
           )}
           {data?.tasks
@@ -1462,15 +1511,15 @@ function GoalCard({ goal, onOpenTask }: { goal: Goal; onOpenTask?: () => void })
           busy={busy}
           onPress={() => void update({ status: goal.status === "active" ? "paused" : "active" })}
         >
-          {goal.status === "active" ? "Pause" : "Resume"}
+          {goal.status === "active" ? t("Pause") : t("Resume")}
         </Button>
         {goal.status !== "completed" && (
           <Button small busy={busy} onPress={() => void update({ status: "completed" })}>
-            Complete goal
+            {t("Complete goal")}
           </Button>
         )}
         <Button small primary busy={busy} onPress={() => void plan()}>
-          Plan next steps
+          {t("Plan next steps")}
         </Button>
       </View>
       {data?.tasks
@@ -1486,6 +1535,7 @@ function GoalCard({ goal, onOpenTask }: { goal: Goal; onOpenTask?: () => void })
   );
 }
 function MonitorForm({ onDone }: { onDone: () => void }) {
+  useLanguage();
   const { workspace } = useWorkspace();
   const { mutate } = useAgentWorkspace();
   const [title, setTitle] = useState("");
@@ -1522,56 +1572,58 @@ function MonitorForm({ onDone }: { onDone: () => void }) {
   return (
     <Card>
       <Field
-        label="What are you watching?"
+        label={t("What are you watching?")}
         value={title}
         onChangeText={setTitle}
-        placeholder="A table at my favorite restaurant"
+        placeholder={t("A table at my favorite restaurant")}
       />
       {workspace.mode === "sample" && (
         <CheckRow
           checked={sample}
-          label="Try the built-in availability page"
+          label={t("Try the built-in availability page")}
           onPress={() => setSample(!sample)}
         />
       )}
       {!sample && (
         <Field
-          label="Public page URL"
+          label={t("Public page URL")}
           value={url}
           onChangeText={setUrl}
           autoCapitalize="none"
-          placeholder="https://example.com/product"
+          placeholder={t("https://example.com/product")}
         />
       )}
-      <Text style={[s.small, { marginBottom: 10 }]}>Notify me when</Text>
+      <Text style={[s.small, { marginBottom: 10 }]}>{t("Notify me when")}</Text>
       <View style={[s.row, { gap: 7, flexWrap: "wrap", marginBottom: 16 }]}>
         {(["change", "contains", "price_below"] as const).map((item) => (
           <Button small primary={condition === item} key={item} onPress={() => setCondition(item)}>
             {item === "change"
-              ? "Page changes"
+              ? t("Page changes")
               : item === "contains"
-                ? "Text appears"
-                : "Price drops below"}
+                ? t("Text appears")
+                : t("Price drops below")}
           </Button>
         ))}
       </View>
       {condition !== "change" && (
         <Field
-          label={condition === "contains" ? "Text to look for" : "Target price"}
+          label={condition === "contains" ? t("Text to look for") : t("Target price")}
           value={value}
           onChangeText={setValue}
         />
       )}
       <Field
-        label="Check every (minutes)"
+        label={t("Check every (minutes)")}
         value={interval}
         onChangeText={setInterval}
         keyboardType="number-pad"
       />
       <Text style={[s.small, { marginBottom: 14 }]}>
         {sample
-          ? "Changes to this built-in page stay in your workspace."
-          : "OpenFuse checks this public page on the server and saves meaningful changes in Notifications."}
+          ? t("Changes to this built-in page stay in your workspace.")
+          : t(
+              "OpenFuse checks this public page on the server and saves meaningful changes in Notifications.",
+            )}
       </Text>
       <ErrorNotice error={error} />
       <Button
@@ -1582,12 +1634,13 @@ function MonitorForm({ onDone }: { onDone: () => void }) {
         }
         onPress={() => void save()}
       >
-        Start tracking
+        {t("Start tracking")}
       </Button>
     </Card>
   );
 }
 function MonitorCard({ monitor, onOpenTask }: { monitor: Monitor; onOpenTask?: () => void }) {
+  useLanguage();
   const { mutate } = useAgentWorkspace();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -1619,29 +1672,34 @@ function MonitorCard({ monitor, onOpenTask }: { monitor: Monitor; onOpenTask?: (
   return (
     <Card style={{ gap: 13 }}>
       <View style={s.between}>
-        <Text style={[s.heading, { flex: 1 }]}>{monitor.title}</Text>
-        <Chip tint={colors.sky}>{statusLabel(monitor.status)}</Chip>
+        <Text style={[s.heading, { flex: 1 }]}>{t(monitor.title)}</Text>
+        <Chip tint={colors.sky}>{t(statusLabel(monitor.status))}</Chip>
       </View>
       <Text selectable style={s.small}>
-        {monitor.url.startsWith("sample:") ? "Built-in availability page" : monitor.url}
+        {monitor.url.startsWith("sample:") ? t("Built-in availability page") : t(monitor.url)}
       </Text>
       <Text style={s.text}>
         {monitor.condition === "change"
-          ? "Watch for a page change"
+          ? t("Watch for a page change")
           : monitor.condition === "contains"
-            ? `Watch for “${monitor.value}”`
-            : `Price below ${monitor.value}`}
+            ? t("Watch for “{0}”", { "0": monitor.value })
+            : t("Price below {0}", { "0": monitor.value })}
       </Text>
       <Text style={s.small}>
-        Every {monitor.intervalMinutes} min · {monitor.checks} checks
+        {t("Every {0} min · {1} checks", { "0": monitor.intervalMinutes, "1": monitor.checks })}
       </Text>
       <Text style={s.small}>
-        Last check: {stamp(monitor.lastCheckedAt)}
-        {monitor.status === "active" ? `\nNext check: ${stamp(monitor.nextCheckAt)}` : ""}
+        {t("Last check: {0}{1}", {
+          "0": stamp(monitor.lastCheckedAt),
+          "1":
+            monitor.status === "active"
+              ? t("\nNext check: {0}", { 0: stamp(monitor.nextCheckAt) })
+              : "",
+        })}
       </Text>
       {!!monitor.lastValue && (
         <Text selectable numberOfLines={5} style={s.muted}>
-          {monitor.lastValue}
+          {t(monitor.lastValue)}
         </Text>
       )}
       <ErrorNotice error={error || monitor.error} />
@@ -1652,19 +1710,19 @@ function MonitorCard({ monitor, onOpenTask }: { monitor: Monitor; onOpenTask?: (
             busy={busy}
             onPress={() => void act(monitor.status === "active" ? "pause" : "resume")}
           >
-            {monitor.status === "active" ? "Pause" : "Resume"}
+            {monitor.status === "active" ? t("Pause") : t("Resume")}
           </Button>
           <Button small busy={busy} onPress={() => void act("check")}>
-            Check now
+            {t("Check now")}
           </Button>
           <Button small danger busy={busy} onPress={() => void act("stop")}>
-            Stop tracking
+            {t("Stop tracking")}
           </Button>
         </View>
       )}
       {monitor.url.startsWith("sample:") && monitor.status !== "stopped" && (
         <Button small busy={busy} onPress={() => void changeSample()}>
-          Change availability
+          {t("Change availability")}
         </Button>
       )}
       <TaskLink taskId={monitor.taskId} onOpen={onOpenTask} />
@@ -1672,6 +1730,7 @@ function MonitorCard({ monitor, onOpenTask }: { monitor: Monitor; onOpenTask?: (
   );
 }
 export function NotificationsSheet() {
+  useLanguage();
   const { data, mutate } = useAgentWorkspace();
   const { close, open } = useWorkspace();
   const [error, setError] = useState("");
@@ -1685,8 +1744,8 @@ export function NotificationsSheet() {
   }
   return (
     <Sheet
-      title="Notifications"
-      subtitle="Results and decisions that need your attention."
+      title={t("Notifications")}
+      subtitle={t("Results and decisions that need your attention.")}
       onClose={close}
     >
       <View style={{ gap: 14 }}>
@@ -1697,21 +1756,21 @@ export function NotificationsSheet() {
             style={{ gap: 8, backgroundColor: item.read ? colors.card : colors.sky }}
           >
             <View style={s.between}>
-              <Text style={s.heading}>{item.title}</Text>
-              {!item.read && <Chip>New</Chip>}
+              <Text style={s.heading}>{t(item.title)}</Text>
+              {!item.read && <Chip>{t("New")}</Chip>}
             </View>
-            <Text style={s.muted}>{item.body}</Text>
-            <Text style={s.small}>{stamp(item.createdAt)}</Text>
+            <Text style={s.muted}>{t(item.body)}</Text>
+            <Text style={s.small}>{t(stamp(item.createdAt))}</Text>
             <Button small onPress={() => void read(item.id, item.taskId)}>
-              {item.taskId ? "View task" : item.read ? "Read" : "Mark read"}
+              {item.taskId ? t("View task") : item.read ? t("Read") : t("Mark read")}
             </Button>
           </Card>
         ))}
         {!data?.notifications.length && (
           <Empty
             icon={Bell}
-            title="You're all caught up"
-            detail="Results, meaningful changes and requests for your input will appear here."
+            title={t("You're all caught up")}
+            detail={t("Results, meaningful changes and requests for your input will appear here.")}
           />
         )}
       </View>
@@ -1719,6 +1778,7 @@ export function NotificationsSheet() {
   );
 }
 export function AppsScreen() {
+  const language = useLanguage();
   const { navigate, open } = useWorkspace();
   const { data, mutate } = useAgentWorkspace();
   const [query, setQuery] = useState("");
@@ -1784,25 +1844,63 @@ export function AppsScreen() {
   return (
     <View style={{ gap: 22 }}>
       <AgentStatus />
+      <Card style={{ gap: 12 }}>
+        <SectionHeading title={t("Language")} />
+        <Text style={s.muted}>{t("Choose the language used throughout the app.")}</Text>
+        <View
+          accessibilityRole="radiogroup"
+          accessibilityLabel={t("Language")}
+          style={[s.row, { gap: 10 }]}
+        >
+          {(
+            [
+              { id: "zh-CN", label: "简体中文" },
+              { id: "en", label: "English" },
+            ] as const
+          ).map((item) => (
+            <Pressable
+              key={item.id}
+              accessibilityRole="radio"
+              accessibilityLabel={item.label}
+              aria-checked={language === item.id}
+              aria-disabled={busy}
+              accessibilityState={{ checked: language === item.id, disabled: busy }}
+              disabled={busy}
+              onPress={() => {
+                setBusy(true);
+                setError("");
+                void setLanguage(item.id)
+                  .catch(() => setError("Language preferences cannot be saved on this device."))
+                  .finally(() => setBusy(false));
+              }}
+              style={[s.button, language === item.id ? s.primary : s.secondary]}
+            >
+              <Text style={s.buttonText}>{item.label}</Text>
+            </Pressable>
+          ))}
+        </View>
+      </Card>
       <Field
-        label="Search apps"
+        label={t("Search apps")}
         value={query}
         onChangeText={setQuery}
-        placeholder="Search connectors"
+        placeholder={t("Search connectors")}
       />
       <ConnectionsScreen query={query} />
-      <Text style={s.heading}>On your computer</Text>
+      <Text style={s.heading}>{t("On your computer")}</Text>
       <Card style={{ paddingVertical: 3, backgroundColor: "#F4F5F6" }}>
         {shortcuts
           .filter((item) =>
-            `${item.title} ${item.detail}`.toLowerCase().includes(query.toLowerCase()),
+            `${item.title} ${item.detail} ${t(item.title)} ${t(item.detail)}`
+              .toLowerCase()
+              .includes(query.toLowerCase()),
           )
           .map((item) => (
             <LinkRow
               key={item.section}
               icon={item.icon}
-              title={item.title}
-              detail={item.detail}
+              title={t(item.title)}
+              detail={t(item.detail)}
               onPress={() =>
                 item.section === "browser" ? open({ type: "computer" }) : navigate(item.section)
               }
@@ -1810,18 +1908,18 @@ export function AppsScreen() {
           ))}
       </Card>
       <Button onPress={() => setSettings(!settings)}>
-        {settings ? "Close agent settings" : "Personality & memory"}
+        {settings ? t("Close agent settings") : t("Personality & memory")}
       </Button>
       {settings && (
         <>
           <Card style={{ gap: 10 }}>
-            <SectionHeading title="Your agent" />
+            <SectionHeading title={t("Your agent")} />
             <View style={[s.row, { gap: 16, justifyContent: "center", marginBottom: 12 }]}>
               {(["sky", "sand", "lilac"] as const).map((item) => (
                 <Pressable
                   key={item}
                   accessibilityRole="radio"
-                  accessibilityLabel={`${statusLabel(item)} avatar`}
+                  accessibilityLabel={t("{0} avatar", { "0": statusLabel(item) })}
                   accessibilityState={{ checked: avatar === item }}
                   onPress={() => setAvatar(item)}
                   style={{
@@ -1834,22 +1932,23 @@ export function AppsScreen() {
                 </Pressable>
               ))}
             </View>
-            <Field label="Name" value={name} onChangeText={setName} />
+            <Field label={t("Name")} value={name} onChangeText={setName} />
             <View style={[s.row, { gap: 8 }]}>
               {(["warm", "concise", "thoughtful"] as const).map((item) => (
                 <Button key={item} small primary={tone === item} onPress={() => setTone(item)}>
-                  {statusLabel(item)}
+                  {t(statusLabel(item))}
                 </Button>
               ))}
             </View>
             <CheckRow
-              label="Show background updates in chat"
+              label={t("Show background updates in chat")}
               checked={showChatUpdates}
               onPress={() => setShowChatUpdates(!showChatUpdates)}
             />
             <Text style={s.small}>
-              Activity and notifications always keep the full record, including requests for
-              approval.
+              {t(
+                "Activity and notifications always keep the full record, including requests for approval.",
+              )}
             </Text>
             <Button
               busy={busy}
@@ -1858,20 +1957,20 @@ export function AppsScreen() {
                 void save("/identity", { name: name.trim(), tone, avatar, showChatUpdates })
               }
             >
-              Save preferences
+              {t("Save preferences")}
             </Button>
           </Card>
           <Card style={{ gap: 12 }}>
-            <SectionHeading title="Memory" />
-            <Text style={s.muted}>Context you can inspect, correct or forget.</Text>
+            <SectionHeading title={t("Memory")} />
+            <Text style={s.muted}>{t("Context you can inspect, correct or forget.")}</Text>
             {data?.memories.map((item) => (
               <MemoryRow key={item.id} memory={item} />
             ))}
             <Field
-              label="Remember something about me"
+              label={t("Remember something about me")}
               value={memory}
               onChangeText={setMemory}
-              placeholder="I prefer morning meetings"
+              placeholder={t("I prefer morning meetings")}
             />
             <Button
               busy={busy}
@@ -1880,7 +1979,7 @@ export function AppsScreen() {
                 void save("/memories", { text: memory.trim(), source: "User added in Apps" })
               }
             >
-              Remember
+              {t("Remember")}
             </Button>
           </Card>
         </>
@@ -1890,6 +1989,7 @@ export function AppsScreen() {
   );
 }
 function MemoryRow({ memory }: { memory: AgentMemory }) {
+  useLanguage();
   const { mutate } = useAgentWorkspace();
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState(memory.text);
@@ -1912,25 +2012,25 @@ function MemoryRow({ memory }: { memory: AgentMemory }) {
       style={{ gap: 8, paddingBottom: 16, borderBottomWidth: 1, borderBottomColor: colors.line }}
     >
       {editing ? (
-        <Field label="Memory" value={text} onChangeText={setText} />
+        <Field label={t("Memory")} value={text} onChangeText={setText} />
       ) : (
         <Text style={s.text}>{memory.text}</Text>
       )}
       <Text style={s.small}>
-        {memory.source} · {stamp(memory.createdAt)}
+        {t("{0} · {1}", { "0": memory.source, "1": stamp(memory.createdAt) })}
       </Text>
       <View style={[s.row, { gap: 8 }]}>
         {editing ? (
           <Button small busy={busy} disabled={!text.trim()} onPress={() => void act(false)}>
-            Save correction
+            {t("Save correction")}
           </Button>
         ) : (
           <Button small onPress={() => setEditing(true)}>
-            Edit
+            {t("Edit")}
           </Button>
         )}
         <Button small danger busy={busy} onPress={() => void act(true)}>
-          Forget
+          {t("Forget")}
         </Button>
       </View>
       <ErrorNotice error={error} />

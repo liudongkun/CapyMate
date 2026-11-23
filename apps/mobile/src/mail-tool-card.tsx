@@ -3,6 +3,7 @@ import { useContext } from "react";
 import { ActivityIndicator, Text, View } from "react-native";
 import { z } from "zod";
 import { BrowserRunContext } from "./browser-tool-card";
+import { t, useLanguage } from "./i18n";
 import { Button, Card, colors, ErrorNotice, s } from "./ui";
 import { useWorkspace } from "./workspace";
 
@@ -29,6 +30,7 @@ export function MailToolCard({
   loading: boolean;
   search?: boolean;
 }) {
+  useLanguage();
   const { open } = useWorkspace();
   const { active } = useContext(BrowserRunContext);
   let value = result;
@@ -50,7 +52,11 @@ export function MailToolCard({
           <Mail size={16} color={colors.muted} />
         )}
         <Text style={s.muted}>
-          {!active ? "Mail reading paused" : search ? "Checking your inbox…" : "Reading the email…"}
+          {!active
+            ? t("Mail reading paused")
+            : search
+              ? t("Checking your inbox…")
+              : t("Reading the email…")}
         </Text>
       </View>
     );
@@ -66,8 +72,12 @@ export function MailToolCard({
         <Search size={16} color={colors.muted} />
         <Text style={s.muted}>
           {count
-            ? `Found ${parsed.data.truncated ? "at least " : ""}${count} ${count === 1 ? "email" : "emails"}`
-            : "No matching emails"}
+            ? t("Found {0}{1} {2}", {
+                "0": parsed.data.truncated ? "at least " : "",
+                "1": count,
+                "2": count === 1 ? "email" : "emails",
+              })
+            : t("No matching emails")}
         </Text>
       </View>
     );
@@ -77,7 +87,7 @@ export function MailToolCard({
     .safeParse(value);
   if (!parsed.success) return <ErrorNotice error="The email could not be displayed." />;
   const message = parsed.data.messages.at(-1);
-  if (!message) return <Text style={s.muted}>No messages in this thread.</Text>;
+  if (!message) return <Text style={s.muted}>{t("No messages in this thread.")}</Text>;
   return (
     <Card
       style={{ padding: 18, gap: 14, backgroundColor: "#F0EFF2", maxWidth: 440, width: "100%" }}
@@ -87,12 +97,15 @@ export function MailToolCard({
           <Mail size={20} color={colors.blueDark} />
         </View>
         <View style={{ flex: 1 }}>
-          <Text style={[s.text, { fontWeight: "600" }]}>{message.sender}</Text>
+          <Text style={[s.text, { fontWeight: "600" }]}>{t(message.sender)}</Text>
           <Text style={s.small}>
-            Email ·{" "}
-            {parsed.data.messages.length === 1
-              ? "1 message"
-              : `${parsed.data.messages.length} messages`}
+            {t("Email ·{0}{1}", {
+              "0": " ",
+              "1":
+                parsed.data.messages.length === 1
+                  ? "1 message"
+                  : t("{0} messages", { 0: parsed.data.messages.length }),
+            })}
           </Text>
         </View>
       </View>
@@ -100,9 +113,11 @@ export function MailToolCard({
       <Text style={s.muted} numberOfLines={3}>
         {message.body}
       </Text>
-      {parsed.data.truncated && <Text style={s.small}>Showing an excerpt of this thread.</Text>}
+      {parsed.data.truncated && (
+        <Text style={s.small}>{t("Showing an excerpt of this thread.")}</Text>
+      )}
       <Button small icon={Mail} onPress={() => open({ type: "mail", mail: message })}>
-        Open email
+        {t("Open email")}
       </Button>
     </Card>
   );

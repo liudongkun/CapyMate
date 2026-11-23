@@ -11,6 +11,7 @@ import {
 } from "lucide-react-native";
 import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, Text, View } from "react-native";
+import { t, useLanguage } from "./i18n";
 import { Button, colors, ErrorNotice, Field, LinkRow, Sheet, s } from "./ui";
 import { useWorkspace } from "./workspace";
 
@@ -35,6 +36,7 @@ const ThreadContext = createContext<{
   claimPrompt: (id: number) => boolean;
 } | null>(null);
 export function ThreadsProvider({ children }: { children: ReactNode }) {
+  useLanguage();
   const { workspace, navigate, api } = useWorkspace();
   const handledPrompt = useRef(0);
   const enabled = workspace.runtime.richThreads === true;
@@ -100,6 +102,7 @@ export function useFuseThread() {
   return context;
 }
 export function ThreadsSheet({ onClose }: { onClose: () => void }) {
+  useLanguage();
   const {
     enabled,
     selection,
@@ -132,8 +135,8 @@ export function ThreadsSheet({ onClose }: { onClose: () => void }) {
   }
   return (
     <Sheet
-      title="OpenFuse"
-      subtitle={workspace.mode === "sample" ? "Your workspace" : workspace.profile.name}
+      title={t("OpenFuse")}
+      subtitle={workspace.mode === "sample" ? t("Your workspace") : t(workspace.profile.name)}
       onClose={onClose}
     >
       <View style={{ gap: 14 }}>
@@ -141,7 +144,7 @@ export function ThreadsSheet({ onClose }: { onClose: () => void }) {
           <>
             <ErrorNotice error={mainError} />
             {mainError ? (
-              <Button onPress={retry}>Retry main chat</Button>
+              <Button onPress={retry}>{t("Retry main chat")}</Button>
             ) : (
               <ActivityIndicator color={colors.blueDark} />
             )}
@@ -150,8 +153,8 @@ export function ThreadsSheet({ onClose }: { onClose: () => void }) {
           <>
             <LinkRow
               icon={MessageCircle}
-              title="Main chat"
-              detail="Your ongoing conversation"
+              title={t("Main chat")}
+              detail={t("Your ongoing conversation")}
               onPress={() => {
                 select({ id: mainId, existing: true });
                 onClose();
@@ -165,19 +168,19 @@ export function ThreadsSheet({ onClose }: { onClose: () => void }) {
                 onClose();
               }}
             >
-              New side chat
+              {t("New side chat")}
             </Button>
             <View style={[s.between, { marginTop: 12 }]}>
-              <Text style={s.heading}>Side chats</Text>
+              <Text style={s.heading}>{t("Side chats")}</Text>
               <Button small onPress={() => setArchived(!archived)}>
-                {archived ? "Show active" : "Archived"}
+                {archived ? t("Show active") : t("Archived")}
               </Button>
             </View>
             {threads.isLoading && <ActivityIndicator color={colors.blueDark} />}
             <ErrorNotice error={error || threads.error?.message} />
             {threads.error && (
               <Button small onPress={threads.refetchThreads}>
-                Retry conversations
+                {t("Retry conversations")}
               </Button>
             )}
             {!archived &&
@@ -190,8 +193,8 @@ export function ThreadsSheet({ onClose }: { onClose: () => void }) {
                   <LinkRow
                     key={item.id}
                     icon={MessageCircle}
-                    title={`Side chat ${index + 1}`}
-                    detail="Open in this app"
+                    title={t("Side chat {0}", { "0": index + 1 })}
+                    detail={t("Open in this app")}
                     onPress={() => {
                       select(item);
                       onClose();
@@ -212,7 +215,9 @@ export function ThreadsSheet({ onClose }: { onClose: () => void }) {
                 >
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel={`Open conversation: ${thread.name || "Untitled conversation"}`}
+                    accessibilityLabel={t("Open conversation: {0}", {
+                      "0": thread.name || "Untitled conversation",
+                    })}
                     accessibilityState={{ selected: selection.id === thread.id }}
                     onPress={() => {
                       select({ id: thread.id, existing: true });
@@ -222,11 +227,11 @@ export function ThreadsSheet({ onClose }: { onClose: () => void }) {
                   >
                     <MessageCircle size={19} color={colors.text} />
                     <Text style={[s.text, { flex: 1 }]}>
-                      {thread.name || "Untitled conversation"}
+                      {t(thread.name || "Untitled conversation")}
                     </Text>
                   </Pressable>
                   {editing === thread.id && (
-                    <Field label="Conversation name" value={name} onChangeText={setName} />
+                    <Field label={t("Conversation name")} value={name} onChangeText={setName} />
                   )}
                   <View style={[s.row, { gap: 8 }]}>
                     <Button
@@ -241,7 +246,7 @@ export function ThreadsSheet({ onClose }: { onClose: () => void }) {
                         }
                       }}
                     >
-                      {editing === thread.id ? "Save name" : "Rename"}
+                      {editing === thread.id ? t("Save name") : t("Rename")}
                     </Button>
                     <Button
                       small
@@ -255,7 +260,7 @@ export function ThreadsSheet({ onClose }: { onClose: () => void }) {
                         )
                       }
                     >
-                      {thread.archived ? "Restore" : "Archive"}
+                      {thread.archived ? t("Restore") : t("Archive")}
                     </Button>
                   </View>
                 </View>
@@ -267,41 +272,45 @@ export function ThreadsSheet({ onClose }: { onClose: () => void }) {
               ) && (
                 <Text style={s.muted}>
                   {archived
-                    ? "No archived conversations."
-                    : "Keep a separate topic here. Your main chat is always available."}
+                    ? t("No archived conversations.")
+                    : t("Keep a separate topic here. Your main chat is always available.")}
                 </Text>
               )}
             <ErrorNotice error={threads.fetchMoreError?.message} />
             {threads.hasMoreThreads && (
               <Button small busy={threads.isFetchingMoreThreads} onPress={threads.fetchMoreThreads}>
-                Load more conversations
+                {t("Load more conversations")}
               </Button>
             )}
             <Text style={s.small}>
-              Side chats keep their own conversation context. Your agent’s saved memory is shared.
+              {t(
+                "Side chats keep their own conversation context. Your agent’s saved memory is shared.",
+              )}
             </Text>
           </>
         ) : (
           <>
             <LinkRow
               icon={MessageCircle}
-              title="Main chat"
-              detail="Saved in this workspace"
+              title={t("Main chat")}
+              detail={t("Saved in this workspace")}
               onPress={() => {
                 navigate("chat");
                 onClose();
               }}
             />
             <Text style={s.muted}>
-              Your conversation is saved in this workspace. You can manage connections in Apps.
+              {t(
+                "Your conversation is saved in this workspace. You can manage connections in Apps.",
+              )}
             </Text>
           </>
         )}
         <View style={s.divider} />
         <LinkRow
           icon={Plus}
-          title="Delegate task"
-          detail="A plan, document, or spending summary"
+          title={t("Delegate task")}
+          detail={t("A plan, document, or spending summary")}
           onPress={() => {
             onClose();
             open({ type: "delegate" });
@@ -309,18 +318,18 @@ export function ThreadsSheet({ onClose }: { onClose: () => void }) {
         />
         <LinkRow
           icon={Monitor}
-          title="Agent computer"
-          detail="Browser, sessions and documents"
+          title={t("Agent computer")}
+          detail={t("Browser, sessions and documents")}
           onPress={() => {
             onClose();
             open({ type: "computer" });
           }}
         />
-        <LinkRow icon={CalendarDays} title="Calendar" onPress={() => go("calendar")} />
-        <LinkRow icon={FileText} title="Files" onPress={() => go("files")} />
-        <LinkRow icon={Settings2} title="Apps & settings" onPress={() => go("apps")} />
+        <LinkRow icon={CalendarDays} title={t("Calendar")} onPress={() => go("calendar")} />
+        <LinkRow icon={FileText} title={t("Files")} onPress={() => go("files")} />
+        <LinkRow icon={Settings2} title={t("Apps & settings")} onPress={() => go("apps")} />
         <Button small icon={RefreshCw} onPress={() => void mutate(refresh)}>
-          Refresh workspace
+          {t("Refresh workspace")}
         </Button>
       </View>
     </Sheet>

@@ -2,6 +2,7 @@ import { ExternalLink } from "lucide-react-native";
 import { memo, useEffect, useState } from "react";
 import { ActivityIndicator, AppState, Linking, Platform, View } from "react-native";
 import BrowserConsole from "./BrowserConsole";
+import { t, useLanguage } from "./i18n";
 import { Button, colors, ErrorNotice } from "./ui";
 import { useWorkspace } from "./workspace";
 
@@ -72,6 +73,7 @@ export const DesktopStream = memo(function DesktopStream({
   /** False shows only the Open desktop button, also on web. */
   embed?: boolean;
 }) {
+  useLanguage();
   const embedded = embed && Platform.OS === "web";
   const { api } = useWorkspace();
   const { url, error, setError } = useDesktopStream(running && embedded);
@@ -94,7 +96,7 @@ export const DesktopStream = memo(function DesktopStream({
       <ErrorNotice error={error} />
       {embedded && !url && !error && <ActivityIndicator color={colors.blueDark} />}
       {!!url && embed && Platform.OS === "web" && (
-        <BrowserConsole url={url} title="Computer desktop" sandboxed />
+        <BrowserConsole url={url} title={t("Computer desktop")} sandboxed />
       )}
       {running && (!embedded || !!url) && (
         <Button
@@ -103,7 +105,7 @@ export const DesktopStream = memo(function DesktopStream({
           disabled={opening}
           onPress={() => void open()}
         >
-          {opening ? "Opening…" : "Open desktop"}
+          {opening ? t("Opening…") : t("Open desktop")}
         </Button>
       )}
     </View>

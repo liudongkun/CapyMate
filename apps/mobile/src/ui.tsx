@@ -15,6 +15,7 @@ import {
   type ViewStyle,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { getLocale, t, useLanguage } from "./i18n";
 export const colors = {
   canvas: "#FCFCFC",
   card: "#FFFFFF",
@@ -133,6 +134,7 @@ export function Button({
   danger?: boolean;
   style?: ViewStyle;
 }) {
+  useLanguage();
   const color = danger ? colors.danger : colors.text;
   return (
     <Pressable
@@ -154,7 +156,7 @@ export function Button({
       ) : Icon ? (
         <Icon size={15} color={color} />
       ) : null}
-      <Text style={[s.buttonText, { color }]}>{children}</Text>
+      <Text style={[s.buttonText, { color }]}>{t(children)}</Text>
     </Pressable>
   );
 }
@@ -167,10 +169,11 @@ export function IconButton({
   label: string;
   onPress: () => void;
 }) {
+  useLanguage();
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={label}
+      accessibilityLabel={t(label)}
       onPress={onPress}
       style={({ pressed }) => [
         {
@@ -188,22 +191,25 @@ export function IconButton({
   );
 }
 export function Card({ children, style }: { children: ReactNode; style?: ViewStyle }) {
+  useLanguage();
   return <View style={[s.card, style]}>{children}</View>;
 }
 export function Chip({ children, tint }: { children: ReactNode; tint?: string }) {
+  useLanguage();
   return (
     <View style={[s.chip, tint ? { backgroundColor: tint } : null]}>
-      <Text style={s.chipText}>{children}</Text>
+      <Text style={s.chipText}>{t(children)}</Text>
     </View>
   );
 }
 export function Field({ label, ...props }: TextInputProps & { label: string }) {
+  useLanguage();
   return (
     <View style={s.field}>
-      <Text style={[s.small, { fontWeight: "600", color: colors.text }]}>{label}</Text>
+      <Text style={[s.small, { fontWeight: "600", color: colors.text }]}>{t(label)}</Text>
       <TextInput
         placeholderTextColor={colors.muted}
-        accessibilityLabel={label}
+        accessibilityLabel={t(label)}
         {...props}
         style={[
           s.input,
@@ -225,21 +231,23 @@ export function Empty({
   detail: string;
   children?: ReactNode;
 }) {
+  useLanguage();
   return (
     <View style={{ alignItems: "center", padding: 40, gap: 13 }}>
       <View style={[s.iconBox, { width: 55, height: 55, borderRadius: 18 }]}>
         <Icon size={24} color={colors.blueDark} />
       </View>
-      <Text style={s.heading}>{title}</Text>
-      <Text style={[s.muted, { textAlign: "center", maxWidth: 360 }]}>{detail}</Text>
+      <Text style={s.heading}>{t(title)}</Text>
+      <Text style={[s.muted, { textAlign: "center", maxWidth: 360 }]}>{t(detail)}</Text>
       {children}
     </View>
   );
 }
 export function ErrorNotice({ error }: { error?: string }) {
+  useLanguage();
   return error ? (
     <View accessibilityRole="alert" style={s.error}>
-      <Text style={[s.text, { color: colors.danger }]}>{error}</Text>
+      <Text style={[s.text, { color: colors.danger }]}>{t(error)}</Text>
     </View>
   ) : null;
 }
@@ -256,6 +264,7 @@ export function Sheet({
   onClose: () => void;
   wide?: boolean;
 }) {
+  useLanguage();
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const compact = width < 600;
@@ -294,10 +303,10 @@ export function Sheet({
             ]}
           >
             <View style={{ flex: 1, gap: 4 }}>
-              <Text style={s.title}>{title}</Text>
-              {!!subtitle && <Text style={s.muted}>{subtitle}</Text>}
+              <Text style={s.title}>{t(title)}</Text>
+              {!!subtitle && <Text style={s.muted}>{t(subtitle)}</Text>}
             </View>
-            <IconButton icon={X} label="Close details" onPress={onClose} />
+            <IconButton icon={X} label={t("Close details")} onPress={onClose} />
           </View>
           <ScrollView
             keyboardShouldPersistTaps="handled"
@@ -319,6 +328,7 @@ export function CheckRow({
   checked: boolean;
   onPress: () => void;
 }) {
+  useLanguage();
   return (
     <Pressable
       accessibilityRole="checkbox"
@@ -340,7 +350,7 @@ export function CheckRow({
       >
         {checked && <Check size={13} color="#FFF" />}
       </View>
-      <Text style={[s.text, { flex: 1 }]}>{label}</Text>
+      <Text style={[s.text, { flex: 1 }]}>{t(label)}</Text>
     </Pressable>
   );
 }
@@ -353,12 +363,13 @@ export function SectionHeading({
   action?: string;
   onPress?: () => void;
 }) {
+  useLanguage();
   return (
     <View style={[s.between, { marginBottom: 19 }]}>
-      <Text style={s.heading}>{title}</Text>
+      <Text style={s.heading}>{t(title)}</Text>
       {action && onPress && (
         <Pressable accessibilityRole="button" onPress={onPress} style={[s.row, { gap: 5 }]}>
-          <Text style={[s.small, { color: colors.text }]}>{action}</Text>
+          <Text style={[s.small, { color: colors.text }]}>{t(action)}</Text>
           <ArrowUpRight size={13} color={colors.muted} />
         </Pressable>
       )}
@@ -378,6 +389,7 @@ export function LinkRow({
   icon: LucideIcon;
   tint?: string;
 }) {
+  useLanguage();
   return (
     <Pressable
       accessibilityRole="button"
@@ -392,8 +404,8 @@ export function LinkRow({
         <Icon size={19} color={colors.text} />
       </View>
       <View style={{ flex: 1, gap: 3 }}>
-        <Text style={[s.text, { fontWeight: "500" }]}>{title}</Text>
-        {!!detail && <Text style={s.small}>{detail}</Text>}
+        <Text style={[s.text, { fontWeight: "500" }]}>{t(title)}</Text>
+        {!!detail && <Text style={s.small}>{t(detail)}</Text>}
       </View>
       <ChevronRight size={15} color={colors.muted} />
     </Pressable>
@@ -407,13 +419,14 @@ export function Mascot({
   size?: number;
   variant?: "sky" | "sand" | "lilac";
 }) {
+  useLanguage();
   const palette = {
     sky: "#ECF5FA",
     sand: "#FAF0DF",
     lilac: "#F1ECF9",
   }[variant];
   return (
-    <View accessibilityLabel="OpenFuse capybara" style={{ width: size, height: size }}>
+    <View accessibilityLabel={t("OpenFuse capybara")} style={{ width: size, height: size }}>
       <View
         style={{
           position: "absolute",
@@ -438,13 +451,13 @@ export function dateLabel(value: string, options?: Intl.DateTimeFormatOptions) {
   const date = new Date(value);
   return Number.isNaN(date.getTime())
     ? value
-    : date.toLocaleDateString("en-US", options || { month: "short", day: "numeric" });
+    : date.toLocaleDateString(getLocale(), options || { month: "short", day: "numeric" });
 }
 export function timeLabel(value: string, timeZone?: string) {
   const date = new Date(value);
   return Number.isNaN(date.getTime())
     ? value
-    : date.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone });
+    : date.toLocaleTimeString(getLocale(), { hour: "numeric", minute: "2-digit", timeZone });
 }
 export { relativeDate } from "./relative-date";
 

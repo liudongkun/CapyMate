@@ -15,20 +15,22 @@ import { browserAddress } from "./browser-address";
 import { useComputerDraft } from "./computer-drafts";
 import { computerStatus } from "./computer-status";
 import { LinuxWorkspace } from "./computer-workspace";
+import { t, useLanguage } from "./i18n";
 import { Button, Card, colors, ErrorNotice, Field, LinkRow, Sheet, s } from "./ui";
 import { useWorkspace } from "./workspace";
 
 export function ComputerEntry() {
+  useLanguage();
   const { workspace, open } = useWorkspace();
   const available = workspace.connections.some(
     (c) => c.id === "browser" && c.status === "connected",
   );
   const active = workspace.browsers.filter((b) => b.status === "active").length;
-  const status = computerStatus(available, active);
+  const status = t(computerStatus(available, active));
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`Agent computer — ${status}`}
+      accessibilityLabel={t("Agent computer — {0}", { "0": status })}
       onPress={() => open({ type: "computer" })}
       style={[
         s.row,
@@ -43,7 +45,9 @@ export function ComputerEntry() {
       ]}
     >
       <Monitor size={13} color={colors.muted} />
-      <Text style={{ fontSize: 12, color: colors.muted }}>Computer · {status}</Text>
+      <Text style={{ fontSize: 12, color: colors.muted }}>
+        {t("Computer · {0}", { "0": status })}
+      </Text>
       <View
         style={{
           width: 5,
@@ -56,6 +60,7 @@ export function ComputerEntry() {
   );
 }
 export function BrowserThreadCard({ browser }: { browser: BrowserSession }) {
+  useLanguage();
   const { open } = useWorkspace();
   const [failed, setFailed] = useState(false);
   useEffect(() => {
@@ -70,19 +75,19 @@ export function BrowserThreadCard({ browser }: { browser: BrowserSession }) {
           <Globe2 size={21} color={colors.blueDark} />
         </View>
         <View style={{ flex: 1 }}>
-          <Text style={[s.text, { fontWeight: "600" }]}>Browser</Text>
+          <Text style={[s.text, { fontWeight: "600" }]}>{t("Browser")}</Text>
           <Text numberOfLines={1} style={s.small}>
             {browser.status === "closed"
-              ? "Session saved"
+              ? t("Session saved")
               : browser.status === "error"
-                ? "Needs attention"
-                : browser.title}
+                ? t("Needs attention")
+                : t(browser.title)}
           </Text>
         </View>
       </View>
       {browser.previewUrl && browser.status === "active" && !failed ? (
         <Image
-          accessibilityLabel={`Browser preview: ${browser.title}`}
+          accessibilityLabel={t("Browser preview: {0}", { "0": browser.title })}
           source={{ uri: browser.previewUrl }}
           style={{ width: "100%", aspectRatio: 1.6, borderRadius: 11, backgroundColor: "#FFF" }}
           resizeMode="contain"
@@ -100,22 +105,23 @@ export function BrowserThreadCard({ browser }: { browser: BrowserSession }) {
         >
           <Globe2 size={30} color={colors.muted} />
           <Text numberOfLines={2} style={[s.muted, { textAlign: "center" }]}>
-            {failed ? "Preview unavailable. Open the browser to reconnect." : browser.url}
+            {failed ? t("Preview unavailable. Open the browser to reconnect.") : t(browser.url)}
           </Text>
         </View>
       )}
       <Button onPress={() => open({ type: "browser", browser })}>
         {browser.status === "closed"
-          ? "Reopen browser"
+          ? t("Reopen browser")
           : browser.status === "error"
-            ? "Reconnect browser"
-            : "Take control"}
+            ? t("Reconnect browser")
+            : t("Take control")}
       </Button>
     </Card>
   );
 }
 const tabIcons = { Browser: Globe2, Desktop: Monitor, Terminal, Files: FolderOpen } as const;
 export function ComputerSheet() {
+  useLanguage();
   const { workspace, api, refresh, close, open, navigate } = useWorkspace();
   const [url, setUrl] = useState("");
   const [busy, setBusy] = useState(false);
@@ -168,8 +174,8 @@ export function ComputerSheet() {
   }
   return (
     <Sheet
-      title="Agent computer"
-      subtitle="Your agent works here. Step in whenever you need."
+      title={t("Agent computer")}
+      subtitle={t("Your agent works here. Step in whenever you need.")}
       onClose={close}
     >
       <View style={{ gap: 20 }}>
@@ -179,11 +185,13 @@ export function ComputerSheet() {
           >
             <Monitor size={28} color={colors.blueDark} />
             <View style={{ flex: 1 }}>
-              <Text style={s.heading}>{available ? "Browser connected" : "Browser offline"}</Text>
+              <Text style={s.heading}>
+                {available ? t("Browser connected") : t("Browser offline")}
+              </Text>
               <Text style={s.muted}>
                 {available
-                  ? "Your agent’s browser and documents, in one place."
-                  : "Start the browser worker to connect this computer."}
+                  ? t("Your agent’s browser and documents, in one place.")
+                  : t("Start the browser worker to connect this computer.")}
               </Text>
             </View>
           </View>
@@ -196,7 +204,7 @@ export function ComputerSheet() {
               icon={tabIcons[item]}
               onPress={() => setTab(item)}
             >
-              {item}
+              {t(item)}
             </Button>
           ))}
         </View>
@@ -208,10 +216,10 @@ export function ComputerSheet() {
           <>
             <View>
               <Field
-                label="Website address"
+                label={t("Website address")}
                 value={url}
                 onChangeText={setUrl}
-                placeholder="https://example.com"
+                placeholder={t("https://example.com")}
                 autoCapitalize="none"
                 keyboardType="url"
                 onSubmitEditing={() => void create()}
@@ -223,7 +231,7 @@ export function ComputerSheet() {
                 disabled={!available || !url.trim()}
                 onPress={() => void create()}
               >
-                Open a browser session
+                {t("Open a browser session")}
               </Button>
             </View>
             {[...workspace.browsers]
@@ -233,25 +241,29 @@ export function ComputerSheet() {
               ))}
             {!workspace.browsers.length && (
               <Text style={s.muted}>
-                Open a page here or ask your agent to research something. Its browsing sessions will
-                appear here.
+                {t(
+                  "Open a page here or ask your agent to research something. Its browsing sessions will appear here.",
+                )}
               </Text>
             )}
             <Text style={s.small}>
-              Browsing sessions keep their own logins and downloads. Open one to take over, then
-              return to your conversation.
+              {t(
+                "Browsing sessions keep their own logins and downloads. Open one to take over, then return to your conversation.",
+              )}
             </Text>
           </>
         ) : tab === "Files" ? (
           <>
-            <Text style={s.heading}>Documents</Text>
-            <Text style={s.small}>PDFs saved from mail, browser downloads, and your uploads.</Text>
+            <Text style={s.heading}>{t("Documents")}</Text>
+            <Text style={s.small}>
+              {t("PDFs saved from mail, browser downloads, and your uploads.")}
+            </Text>
             {workspace.files.map((file) => (
               <LinkRow
                 key={file.id}
                 icon={FileText}
                 title={file.name}
-                detail={`${file.pageCount} pages · PDF`}
+                detail={t("{0} pages · PDF", { "0": file.pageCount })}
                 onPress={() => open({ type: "file", file })}
               />
             ))}
@@ -262,7 +274,7 @@ export function ComputerSheet() {
                 navigate("files");
               }}
             >
-              Import a document
+              {t("Import a document")}
             </Button>
           </>
         ) : null}
@@ -275,7 +287,7 @@ export function ComputerSheet() {
               .catch((e) => setError(String(e)))
           }
         >
-          Refresh computer
+          {t("Refresh computer")}
         </Button>
       </View>
     </Sheet>

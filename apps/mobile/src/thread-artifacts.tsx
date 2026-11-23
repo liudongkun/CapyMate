@@ -5,21 +5,23 @@ import type { Artifact, BrowserSession } from "../../../packages/domain/src";
 import type { AgentArtifact, AgentTask } from "../../../packages/domain/src/agent";
 import { ArtifactCard, TaskCard } from "./agent-ui";
 import { BrowserThreadCard } from "./computer";
+import { t, useLanguage } from "./i18n";
 import { Button, Card, colors, ErrorNotice, s } from "./ui";
 import { useWorkspace } from "./workspace";
 
 export function FileThreadCard({ file }: { file: Artifact }) {
+  useLanguage();
   const { open } = useWorkspace();
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`Open PDF: ${file.name}`}
+      accessibilityLabel={t("Open PDF: {0}", { "0": file.name })}
       onPress={() => open({ type: "file", file })}
       style={{ width: "100%", maxWidth: 440 }}
     >
       <Card style={{ padding: 18, backgroundColor: "#F0F1F2", gap: 18 }}>
         <View style={{ borderRadius: 12, padding: 22, backgroundColor: "#FFF", gap: 14 }}>
-          <Text style={[s.heading, { fontSize: 18 }]}>{file.name.replace(/\.pdf$/i, "")}</Text>
+          <Text style={[s.heading, { fontSize: 18 }]}>{t(file.name.replace(/\.pdf$/i, ""))}</Text>
           {file.fields?.length ? (
             file.fields.slice(0, 4).map((field) => (
               <View
@@ -32,14 +34,17 @@ export function FileThreadCard({ file }: { file: Artifact }) {
                 }}
               >
                 <Text style={[s.small, { fontSize: 9 }]}>
-                  {field.name.replace(/_/g, " ").toUpperCase()}
+                  {t(field.name.replace(/_/g, " ").toUpperCase())}
                 </Text>
-                <Text style={[s.text, { fontSize: 12 }]}>{field.value || "—"}</Text>
+                <Text style={[s.text, { fontSize: 12 }]}>{t(field.value || "—")}</Text>
               </View>
             ))
           ) : (
             <Text style={s.muted}>
-              {file.pageCount} {file.pageCount === 1 ? "page" : "pages"} · Tap to read the document
+              {t("{0} {1} · Tap to read the document", {
+                "0": file.pageCount,
+                "1": file.pageCount === 1 ? "page" : "pages",
+              })}
             </Text>
           )}
         </View>
@@ -51,7 +56,7 @@ export function FileThreadCard({ file }: { file: Artifact }) {
             <Text numberOfLines={2} style={s.heading}>
               {file.name}
             </Text>
-            <Text style={s.muted}>PDF</Text>
+            <Text style={s.muted}>{t("PDF")}</Text>
           </View>
           <ChevronRight size={18} color={colors.muted} />
         </View>
@@ -61,6 +66,7 @@ export function FileThreadCard({ file }: { file: Artifact }) {
 }
 /** Hydrates task-linked artifacts by ID on replay; signed URLs are never stored in messages. */
 export function TaskThreadCard({ task }: { task: AgentTask }) {
+  useLanguage();
   const { api } = useWorkspace();
   const [detail, setDetail] = useState<{
     artifacts: AgentArtifact[];
@@ -106,7 +112,7 @@ export function TaskThreadCard({ task }: { task: AgentTask }) {
       <ErrorNotice error={error} />
       {!!error && (
         <Button small onPress={() => setAttempt((value) => value + 1)}>
-          Reload task results
+          {t("Reload task results")}
         </Button>
       )}
     </View>

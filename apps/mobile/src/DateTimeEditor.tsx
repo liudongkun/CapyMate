@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Text, View } from "react-native";
 import DateFields from "./DateFields";
 import { isCompleteInstant, localDateTime, zonedInstant } from "./date-time";
+import { t, useLanguage } from "./i18n";
 import { colors, s } from "./ui";
 export default function DateTimeEditor({
   label,
@@ -16,6 +17,7 @@ export default function DateTimeEditor({
   allDay: boolean;
   onChange: (value: string) => void;
 }) {
+  useLanguage();
   const [date, setDate] = useState(value.slice(0, 10));
   const [time, setTime] = useState("09:00");
   const [error, setError] = useState("");
@@ -49,9 +51,9 @@ export default function DateTimeEditor({
   }
   return (
     <View>
-      <DateFields label={label} date={date} time={time} allDay={allDay} onChange={change} />
+      <DateFields label={t(label)} date={date} time={time} allDay={allDay} onChange={change} />
       {!!error && (
-        <Text style={[s.small, { color: colors.danger, marginBottom: 12 }]}>{error}</Text>
+        <Text style={[s.small, { color: colors.danger, marginBottom: 12 }]}>{t(error)}</Text>
       )}
     </View>
   );
