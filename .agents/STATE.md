@@ -82,4 +82,6 @@ Web 服务已由 Codex 重启，当前启用文件监听。日志在 `%LOCALAPPD
 
 ## 每次交接必须补齐
 
+2026-11-23，用户要求对照源码讲解核心 harness 并保存 Markdown，后续要求继续完成。Codex 已新增 `docs/HARNESS_WALKTHROUGH.zh-CN.md`，基于 `2af2e03`，包含 29 个经核对的本地链接、架构与审批图、源码摘录及阅读顺序。实际运行 `node --import tsx --import ./tests/setup.ts --test --test-concurrency=1 tests/engine.test.ts tests/actions.test.ts`，22 项通过。本轮范围为文档和交接，完成本地提交后释放负责人。业务能力状态沿用上述记录。
+
 写明负责人是否释放、当前分支、相关提交、改动文件及用途、已跑验证、当前失败、服务进程与数据目录，以及下一步具体动作。保留仍未解决的事项，删除已失效的当前状态描述。
