@@ -10,6 +10,7 @@ const savedMessageTemplates = new Set([
   "Send “{0}”",
   "Plan: {0}",
   "{0} transactions · {1} spent",
+  "{0} interviews · {1} notices to review",
   "{0} sent a document that may need your attention. I can prepare it and a reply for your review.",
   "{0} mentioned getting together. I can check your calendar and prepare a response for review.",
 ]);

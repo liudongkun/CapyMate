@@ -1,0 +1,112 @@
+import type { Mail } from "../../../../packages/domain/src/index.ts";
+import type { InterviewBook } from "../../../../packages/domain/src/interviews.ts";
+import type { Store } from "../db.ts";
+import { AppError } from "../errors.ts";
+import type { WorkspaceService } from "../workspace.ts";
+import { applyInterviewMails, interviewHash } from "./events.ts";
+
+export class InterviewService {
+  constructor(
+    private readonly db: Store,
+    private readonly workspace: WorkspaceService,
+  ) {}
+
+  async connection(owner: string) {
+    const connection = await this.workspace.connection(owner);
+    if (!connection) throw new AppError("Connect Google before tracking interview mail.", 409);
+    return connection;
+  }
+
+  private empty(connectionId: string): InterviewBook {
+    return {
+      id: interviewHash(connectionId),
+      revision: 0,
+      connectionId,
+      items: [],
+      issues: [],
+      receipts: [],
+    };
+  }
+
+  async snapshot(owner: string): Promise<InterviewBook> {
+    const connection = await this.connection(owner);
+    return (
+      (await this.db.get<InterviewBook>(owner, "interview-books", interviewHash(connection.id))) ??
+      this.empty(connection.id)
+    );
+  }
+
+  async summary(owner: string) {
+    const book = await this.snapshot(owner);
+    const clip = (mail: Mail) => ({ ...mail, body: mail.body.slice(0, 2000) });
+    return {
+      checkedAt: book.checkedAt,
+      total: book.items.length,
+      items: book.items.slice(0, 20).map(({ history, ...item }) => ({
+        ...item,
+        historyCount: history.length,
+        history: history.slice(-5).map(({ event, ...change }) => ({
+          ...change,
+          event: { ...event, mail: clip(event.mail) },
+        })),
+      })),
+      issues: book.issues.slice(0, 20).map((issue) => ({ ...issue, mail: clip(issue.mail) })),
+      truncated:
+        book.items.length > 20 ||
+        book.issues.length > 20 ||
+        book.items.some(
+          (item) =>
+            item.history.length > 5 ||
+            item.history.some((entry) => entry.event.mail.body.length > 2000),
+        ) ||
+        book.issues.some((issue) => issue.mail.body.length > 2000),
+    };
+  }
+
+  async ingest(
+    owner: string,
+    connectionId: string,
+    mails: Mail[],
+    now = Date.now(),
+    guard: () => Promise<void> = async () => {},
+  ) {
+    const empty = this.empty(connectionId);
+    await this.db.insertIfAbsent(owner, "interview-books", empty);
+    for (let attempt = 0; attempt < 10; attempt++) {
+      await guard();
+      if ((await this.connection(owner)).id !== connectionId)
+        throw new AppError("Google connection changed during interview tracking.", 409);
+      const previous = await this.db.get<InterviewBook>(owner, "interview-books", empty.id);
+      if (!previous)
+        throw new AppError("Interview state is unavailable. Refresh and try again.", 409);
+      const next = applyInterviewMails(previous, mails, now);
+      const saved = await this.db.compareAndSwap<InterviewBook>(
+        owner,
+        "interview-books",
+        empty.id,
+        { revision: previous.revision },
+        { ...next },
+      );
+      if (saved) return saved;
+    }
+    throw new AppError("Interview state changed repeatedly. Please retry.", 409);
+  }
+
+  async sync(owner: string, connectionId: string, guard: () => Promise<void>) {
+    const matches = await Promise.all([
+      this.workspace.searchMail(owner, "面试"),
+      this.workspace.searchMail(owner, "interview"),
+    ]);
+    const candidates = [...new Map(matches.flat().map((mail) => [mail.id, mail])).values()];
+    const threads = [...new Set(candidates.map((mail) => mail.threadId))].slice(0, 20);
+    const messages: Mail[] = [];
+    for (const thread of threads) {
+      await guard();
+      for (const mail of await this.workspace.thread(owner, thread)) {
+        if (/面试|interview/i.test(`${mail.subject}\n${mail.body}`)) messages.push(mail);
+      }
+    }
+    const unique = [...new Map(messages.map((mail) => [mail.id, mail])).values()];
+    return this.ingest(owner, connectionId, unique, Date.now(), guard);
+  }
+}

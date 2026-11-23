@@ -111,7 +111,9 @@ export function TaskCard({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={t("Open task: {0}", { "0": task.title })}
+      accessibilityLabel={t("Open task: {0}", {
+        "0": task.kind === "interview" ? t(task.title) : task.title,
+      })}
       onPress={() => {
         onOpen?.();
         open({ type: "task", taskId: task.id });
@@ -135,7 +137,7 @@ export function TaskCard({
             <ListChecks size={18} color={colors.blueDark} />
           </View>
           <View style={{ flex: 1, gap: 4 }}>
-            <Text style={s.heading}>{task.title}</Text>
+            <Text style={s.heading}>{task.kind === "interview" ? t(task.title) : task.title}</Text>
             <Text style={s.small}>
               {t("{0}{1}", {
                 "0": statusLabel(task.status),
@@ -1816,6 +1818,12 @@ export function AppsScreen() {
     }
   }
   const shortcuts = [
+    {
+      section: "interviews" as const,
+      title: "Interviews",
+      detail: "Invitations, reschedules and source evidence.",
+      icon: CalendarDays,
+    },
     {
       section: "mail" as const,
       title: "Mail",

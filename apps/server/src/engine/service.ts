@@ -30,6 +30,7 @@ import type { Config } from "../config.ts";
 import type { Store } from "../db.ts";
 import { AppError } from "../errors.ts";
 import type { Files } from "../files.ts";
+import { InterviewService } from "../interviews/service.ts";
 import { backgroundFailure } from "../log.ts";
 import { SearchService } from "../search.ts";
 import type { WorkspaceService } from "../workspace.ts";
@@ -52,6 +53,7 @@ const terminal = new Set(["succeeded", "failed", "cancelled"]);
 export class AgentService {
   readonly worker: TaskWorker;
   readonly search: SearchService;
+  readonly interviews: InterviewService;
   private maintenance?: ReturnType<typeof setInterval>;
   private refreshing = false;
   constructor(
@@ -64,6 +66,7 @@ export class AgentService {
     readonly computer: ComputerService = new ComputerService(db, config),
   ) {
     this.search = new SearchService(db);
+    this.interviews = new InterviewService(db, workspace);
     this.worker = new TaskWorker(db, (owner, task, context) => this.execute(owner, task, context), {
       settled: (owner, task) => this.publishOutcome(owner, task),
     });
@@ -75,6 +78,28 @@ export class AgentService {
     this.maintenance = setInterval(() => {
       void this.maintain().catch((error) => backgroundFailure("maintenance", error));
     }, 60000);
+  }
+  async trackInterviewMail(owner: string) {
+    const connection = await this.interviews.connection(owner);
+    const task = await this.createTask(
+      owner,
+      {
+        kind: "interview",
+        title: "Track interview mail",
+        prompt:
+          "Keep my interview arrangements and in-app reminders up to date from source emails.",
+      },
+      `interviews:${connection.id}`,
+    );
+    if (["scheduled", "paused", "cancelled", "failed"].includes(task.status))
+      await this.db.compareAndSwap(
+        owner,
+        "tasks",
+        task.id,
+        { status: task.status, leaseId: task.leaseId ?? null },
+        { status: "queued", error: null, question: null, nextRunAt: null },
+      );
+    return this.getTask(owner, task.id);
   }
   async stop() {
     if (this.maintenance) clearInterval(this.maintenance);
@@ -206,19 +231,34 @@ export class AgentService {
     )
       throw new AppError("Finish or cancel some tasks before adding more", 409);
     const titles =
-      input.kind === "document"
+      input.kind === "interview"
         ? [
-            "Find the source document",
-            "Fill a new copy",
-            "Prepare a reply",
-            "Wait for your decision",
-            "Record the outcome",
+            "Read interview mail",
+            "Reconcile arrangements and evidence",
+            "Update interview reminders",
           ]
-        : input.kind === "monitor"
-          ? ["Check the source", "Compare with the last observation", "Report a meaningful change"]
-          : input.kind === "finance"
-            ? ["Validate transactions", "Calculate the summary", "Save your tracker"]
-            : ["Understand the outcome", "Plan the work", "Use connected tools", "Return a result"];
+        : input.kind === "document"
+          ? [
+              "Find the source document",
+              "Fill a new copy",
+              "Prepare a reply",
+              "Wait for your decision",
+              "Record the outcome",
+            ]
+          : input.kind === "monitor"
+            ? [
+                "Check the source",
+                "Compare with the last observation",
+                "Report a meaningful change",
+              ]
+            : input.kind === "finance"
+              ? ["Validate transactions", "Calculate the summary", "Save your tracker"]
+              : [
+                  "Understand the outcome",
+                  "Plan the work",
+                  "Use connected tools",
+                  "Return a result",
+                ];
     const task: AgentTask = {
       id,
       title: input.title ?? input.prompt.slice(0, 90),
@@ -824,6 +864,30 @@ export class AgentService {
           `Reviewed action ${action.status}: ${action.error ?? "No further action was taken"}`,
         );
       else return { status: "waiting_approval" };
+    }
+    if (task.kind === "interview") {
+      await context.guard();
+      const book = await this.interviews.sync(owner, String(task.state.connectionId), () =>
+        context.guard(),
+      );
+      const unresolved =
+        book.issues.length +
+        book.items.reduce(
+          (count, item) =>
+            count + item.history.filter((change) => change.outcome === "needs_review").length,
+          0,
+        );
+      await context.event(
+        "result",
+        "Interview inbox checked",
+        `${book.items.length} interviews · ${unresolved} notices to review`,
+      );
+      return {
+        status: "scheduled",
+        nextRunAt: new Date(Date.now() + 60000).toISOString(),
+        result: `${book.items.length} interviews · ${unresolved} notices to review`,
+        plan: task.plan.map((step) => ({ ...step, status: "succeeded" })),
+      };
     }
     if (task.kind === "document") return this.document(owner, task, context);
     if (task.kind === "monitor") {

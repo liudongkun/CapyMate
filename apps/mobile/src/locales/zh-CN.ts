@@ -1,5 +1,95 @@
 /** English source copy is the lookup key, keeping English available without a second catalogue. */
 export const zhCN: Record<string, string> = {
+  Interviews: "面试",
+  "View interviews": "查看面试安排",
+  Interview: "面试",
+  "Invitations, reschedules and source evidence.": "邀请、改期与来源依据。",
+  "Follow interview invitations, reschedules and cancellations with source evidence.":
+    "持续跟进面试邀请、改期和取消，每次变更都可查看来源依据。",
+  "Supported emails include company, round, interview ID, action, full start/end timestamps and time zone. Unclear notices are kept for confirmation.":
+    "当前支持明确列出公司、轮次、面试编号、操作、完整起止时间和时区的邮件。无法确定的通知会保留，等待确认。",
+  "Reminders appear here 24 hours before the current arrangement. Keep the backend running. Each check reads up to 20 matching mail threads.":
+    "提醒会在当前安排开始前 24 小时显示在此页面，需保持后台运行。每次最多检查 20 组匹配的邮件往来。",
+  "Sync interview mail": "同步面试邮件",
+  "Last synced: {0}": "上次同步：{0}",
+  "Interview tracking started. The worker checks mail every minute.":
+    "面试跟进已启动，后台每分钟检查一次邮件。",
+  "Example mail added. The worker will update this page.":
+    "模拟邮件已加入，后台处理后会更新此页面。",
+  "Interview example emails": "面试模拟邮件",
+  "Add an invitation, then a reschedule. Try duplicates, a late old notice, a second round and cancellation. These emails stay in the sample mailbox.":
+    "先加入邀请，再加入改期通知。随后可试验重复投递、旧通知晚到、新增二面和取消。这些邮件仅加入本地示例邮箱。",
+  "Invitation email": "加入邀请邮件",
+  "Reschedule email": "加入改期邮件",
+  "Repeat the reschedule": "重复投递改期邮件",
+  "Deliver an old invitation": "投递晚到的旧邀请",
+  "Second-round invitation": "加入二面邀请",
+  "Cancellation email": "加入取消通知",
+  "No interviews tracked yet": "还没有跟进中的面试",
+  "Sync your inbox or add a sample invitation to begin.": "同步邮箱，或加入模拟邀请即可开始。",
+  "Notices needing confirmation": "待确认通知",
+  "No confirmed time": "尚无确认时间",
+  "Interview ID: {0}": "面试编号：{0}",
+  "This interview is cancelled. Its reminder has been removed.": "此面试已取消，相关提醒已移除。",
+  "Ends at {0} · {1}": "结束于 {0} · {1}",
+  "Conflicting source notices need confirmation. Reminders are suspended.":
+    "来源通知存在冲突，需要确认，相关提醒已暂停。",
+  "Interview reminder is due": "面试提醒已到时间",
+  "Interview has already started": "面试开始时间已过",
+  "Reminder planned": "已安排提醒",
+  "24 hours before · {0}": "提前 24 小时 · {0}",
+  "Hide change history": "收起变更记录",
+  "View change history": "查看变更记录",
+  Invitation: "邀请",
+  Reschedule: "改期",
+  Cancellation: "取消",
+  Applied: "已更新安排",
+  "Duplicate notice": "重复通知，安排未重复创建",
+  "Older notice ignored": "旧通知已忽略",
+  "Needs confirmation": "需要确认",
+  "Sent {0} · received {1}": "发出于 {0} · 处理于 {1}",
+  "Changed from {0} to {1}": "从 {0} 改为 {1}",
+  "Open source email": "查看来源邮件",
+  "From: {0}": "发件人：{0}",
+  "Track interview mail": "持续跟进面试邮件",
+  "Keep my interview arrangements and in-app reminders up to date from source emails.":
+    "根据来源邮件更新我的面试安排和站内提醒。",
+  "Read interview mail": "读取面试邮件",
+  "Reconcile arrangements and evidence": "核对安排与来源依据",
+  "Update interview reminders": "更新面试提醒",
+  "Interview inbox checked": "已检查面试邮箱",
+  "{0} interviews · {1} notices to review": "{0} 场面试 · {1} 条通知待确认",
+  "The source email needs a valid sent time.": "来源邮件缺少有效的发送时间。",
+  "The interview email is too long to process safely.": "面试邮件过长，需要人工检查。",
+  "The interview email contains repeated fields.": "面试邮件含有重复字段，需要确认。",
+  "The interview email contains conflicting bilingual fields.":
+    "面试邮件的中英文字段相互矛盾，需要确认。",
+  "Confirm the company, round and interview ID before tracking this email.":
+    "请先确认邮件中的公司、轮次和面试编号。",
+  "Confirm whether this email invites, reschedules or cancels an interview.":
+    "请确认此邮件是邀请、改期还是取消面试。",
+  "Confirm full start and end dates, explicit offsets and the time zone.":
+    "请确认完整起止日期、时间偏移量和时区。",
+  "The interview date, time range or time zone is invalid.": "面试日期、时间范围或时区无效。",
+  "The time-zone name and timestamp offset disagree.": "时区名称与时间偏移量不一致。",
+  "A new notice cannot automatically reopen a cancelled interview.":
+    "新通知需要确认后才能重新开启已取消的面试。",
+  "Conflicting notices have the same sent time. Confirm the current arrangement.":
+    "相同发送时间的通知内容冲突，请确认当前安排。",
+  "This notice came from a different sender. Confirm its authority before changing the interview.":
+    "此通知来自不同发件人，请确认其身份后再更改面试。",
+  "This message ID now contains different source content. Confirm it before applying changes.":
+    "相同邮件标识对应的内容发生变化，请确认后再更新安排。",
+  "Interview history is full. Export or archive it before importing more mail.":
+    "面试历史已达到容量上限，请先导出或归档，再导入新邮件。",
+  "The interview email could not be understood.": "无法理解这封面试邮件。",
+  "Connect Google before tracking interview mail.": "请先连接 Google 邮箱，再跟进面试邮件。",
+  "Google connection changed during interview tracking.":
+    "跟进期间 Google 连接发生变化，请重新同步。",
+  "Interview state is unavailable. Refresh and try again.": "面试状态暂不可用，请刷新后重试。",
+  "Interview state changed repeatedly. Please retry.": "面试状态正在被其他操作更新，请重试。",
+  "Interview examples are available only in the sample workspace.":
+    "面试模拟邮件仅在示例工作区中可用。",
   "Create {0}": "创建「{0}」",
   "Update {0}": "更新「{0}」",
   "awaiting review": "等待审阅",

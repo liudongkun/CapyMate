@@ -129,7 +129,7 @@ export function ThreadsSheet({ onClose }: { onClose: () => void }) {
       setError(e instanceof Error ? e.message : String(e));
     }
   }
-  function go(section: "calendar" | "files" | "apps") {
+  function go(section: "calendar" | "files" | "apps" | "interviews") {
     onClose();
     navigate(section);
   }
@@ -326,6 +326,7 @@ export function ThreadsSheet({ onClose }: { onClose: () => void }) {
           }}
         />
         <LinkRow icon={CalendarDays} title={t("Calendar")} onPress={() => go("calendar")} />
+        <LinkRow icon={CalendarDays} title={t("Interviews")} onPress={() => go("interviews")} />
         <LinkRow icon={FileText} title={t("Files")} onPress={() => go("files")} />
         <LinkRow icon={Settings2} title={t("Apps & settings")} onPress={() => go("apps")} />
         <Button small icon={RefreshCw} onPress={() => void mutate(refresh)}>
