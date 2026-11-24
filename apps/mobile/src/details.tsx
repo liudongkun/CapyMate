@@ -41,6 +41,7 @@ import DateTimeEditor from "./DateTimeEditor";
 import { localDateTime, zonedInstant } from "./date-time";
 import { getLocale, t, useLanguage } from "./i18n";
 import PdfReader from "./PdfReader";
+import { SpaceCreator, SpaceDetail } from "./spaces";
 import {
   Button,
   Card,
@@ -62,6 +63,8 @@ import { type Detail, useWorkspace } from "./workspace";
 export function Details({ detail }: { detail: Detail }) {
   useLanguage();
   const { close, navigate } = useWorkspace();
+  if (detail.type === "space-create") return <SpaceCreator />;
+  if (detail.type === "space") return <SpaceDetail key={detail.spaceId} spaceId={detail.spaceId} />;
   if (detail.type === "computer") return <ComputerSheet />;
   if (detail.type === "task") return <TaskDetail taskId={detail.taskId} />;
   if (detail.type === "delegate")

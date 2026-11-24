@@ -7,6 +7,7 @@ import type { AgentTask } from "../../../../packages/domain/src/agent.ts";
 import { emailDraftSchema, eventDraftSchema } from "../../../../packages/domain/src/index.ts";
 import { computerInstructions, computerTools } from "../computer-tools.ts";
 import { searchDescription, searchInputSchema, searchInstructions } from "../search.ts";
+import { spaceTools } from "../spaces/tools.ts";
 import type { AgentService } from "./service.ts";
 import { tanstackAgent } from "./tanstack-agent.ts";
 import type { TaskContext } from "./worker.ts";
@@ -95,6 +96,10 @@ export async function executeModelTask(
     return result;
   };
   const tools = [
+    ...spaceTools(service.spaces, owner, `task:${task.id}`, async () => {
+      if (outcome) throw new Error("The task is waiting or finished.");
+      await ctx.guard();
+    }),
     ...computerTools(service.computer, service.files, owner, `task:${task.id}`, {
       signal: ctx.signal,
       before: async () => {

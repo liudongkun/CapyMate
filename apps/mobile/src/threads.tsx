@@ -12,6 +12,7 @@ import {
 import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import { t, useLanguage } from "./i18n";
+import { SpacesMenu } from "./spaces";
 import { Button, colors, ErrorNotice, Field, LinkRow, Sheet, s } from "./ui";
 import { useWorkspace } from "./workspace";
 
@@ -129,7 +130,7 @@ export function ThreadsSheet({ onClose }: { onClose: () => void }) {
       setError(e instanceof Error ? e.message : String(e));
     }
   }
-  function go(section: "calendar" | "files" | "apps" | "interviews") {
+  function go(section: "calendar" | "files" | "apps" | "interviews" | "spaces") {
     onClose();
     navigate(section);
   }
@@ -325,6 +326,7 @@ export function ThreadsSheet({ onClose }: { onClose: () => void }) {
             open({ type: "computer" });
           }}
         />
+        <SpacesMenu onClose={onClose} />
         <LinkRow icon={CalendarDays} title={t("Calendar")} onPress={() => go("calendar")} />
         <LinkRow icon={CalendarDays} title={t("Interviews")} onPress={() => go("interviews")} />
         <LinkRow icon={FileText} title={t("Files")} onPress={() => go("files")} />

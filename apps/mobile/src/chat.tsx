@@ -143,6 +143,36 @@ export function WorkspaceTools() {
     render: () => <Button onPress={() => navigate("interviews")}>{t("View interviews")}</Button>,
   });
   useRenderTool({
+    name: "create_space",
+    description: "Display a saved creative space",
+    parameters: displayParameters,
+    render: ({ result, status }) => (
+      <SpaceToolCard result={result} loading={status !== "complete"} />
+    ),
+  });
+  useRenderTool({
+    name: "update_space",
+    description: "Display an updated creative space",
+    parameters: displayParameters,
+    render: ({ result, status }) => (
+      <SpaceToolCard result={result} loading={status !== "complete"} />
+    ),
+  });
+  useRenderTool({
+    name: "read_space",
+    description: "Display a creative space",
+    parameters: displayParameters,
+    render: ({ result, status }) => (
+      <SpaceToolCard result={result} loading={status !== "complete"} />
+    ),
+  });
+  useRenderTool({
+    name: "list_spaces",
+    description: "Display saved spaces",
+    parameters: displayParameters,
+    render: () => <Button onPress={() => navigate("spaces")}>{t("All spaces")}</Button>,
+  });
+  useRenderTool({
     name: "create_goal",
     description: "Display a saved goal",
     parameters: displayParameters,
@@ -167,6 +197,38 @@ export function WorkspaceTools() {
     ),
   });
   return null;
+}
+function SpaceToolCard({ result, loading }: { result: unknown; loading: boolean }) {
+  useLanguage();
+  const { open, navigate } = useWorkspace();
+  let value = result;
+  if (typeof value === "string") {
+    try {
+      value = JSON.parse(value);
+    } catch {
+      value = undefined;
+    }
+  }
+  const wrapped = z.object({ space: z.unknown() }).safeParse(value);
+  const parsed = z
+    .object({ id: z.string(), title: z.string() })
+    .safeParse(wrapped.success ? wrapped.data.space : value);
+  return (
+    <Card style={{ padding: 16, gap: 10 }}>
+      <Text style={s.heading}>
+        {loading ? t("Preparing space…") : parsed.success ? parsed.data.title : t("Spaces")}
+      </Text>
+      {!loading && (
+        <Button
+          onPress={() =>
+            parsed.success ? open({ type: "space", spaceId: parsed.data.id }) : navigate("spaces")
+          }
+        >
+          {t("Open space")}
+        </Button>
+      )}
+    </Card>
+  );
 }
 function ServerToolCard({
   name,

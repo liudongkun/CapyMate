@@ -41,6 +41,7 @@ import { Details } from "./src/details";
 import { initializeLanguage, t, useLanguage } from "./src/i18n";
 import { InterviewsScreen } from "./src/interviews";
 import { BrowserScreen, CalendarScreen, FilesScreen, MailScreen } from "./src/screens";
+import { SpacesScreen } from "./src/spaces";
 import { ThreadsProvider, ThreadsSheet, useFuseThread } from "./src/threads";
 import { Button, Card, colors, ErrorNotice, Field, IconButton, Mascot, s } from "./src/ui";
 import { type Detail, useWorkspace, WorkspaceContext } from "./src/workspace";
@@ -53,6 +54,7 @@ const nav: { id: Section; label: string; icon: LucideIcon }[] = [
   { id: "apps", label: "Apps", icon: Shapes },
 ];
 const titles: Partial<Record<Section, { title: string; subtitle: string }>> = {
+  spaces: { title: "Spaces", subtitle: "Your saved pages and mini apps." },
   activity: { title: "Activity", subtitle: "Plans, progress, decisions and results." },
   ideas: { title: "Ideas", subtitle: "Useful next steps, grounded in your world." },
   goals: {
@@ -296,24 +298,28 @@ function WorkspaceShell({
       : "Here when you need me";
   const title = titles[section] || titles.apps;
   const Screen =
-    section === "mail"
-      ? MailScreen
-      : section === "calendar"
-        ? CalendarScreen
-        : section === "browser"
-          ? BrowserScreen
-          : section === "interviews"
-            ? InterviewsScreen
-            : section === "files"
-              ? FilesScreen
-              : section === "activity"
-                ? AgentActivityScreen
-                : section === "ideas"
-                  ? IdeasScreen
-                  : section === "goals"
-                    ? GoalsScreen
-                    : AppsScreen;
-  const utility = ["mail", "calendar", "browser", "files", "interviews"].includes(section);
+    section === "spaces"
+      ? SpacesScreen
+      : section === "mail"
+        ? MailScreen
+        : section === "calendar"
+          ? CalendarScreen
+          : section === "browser"
+            ? BrowserScreen
+            : section === "interviews"
+              ? InterviewsScreen
+              : section === "files"
+                ? FilesScreen
+                : section === "activity"
+                  ? AgentActivityScreen
+                  : section === "ideas"
+                    ? IdeasScreen
+                    : section === "goals"
+                      ? GoalsScreen
+                      : AppsScreen;
+  const utility = ["mail", "calendar", "browser", "files", "interviews", "spaces"].includes(
+    section,
+  );
   return (
     <>
       <WorkspaceTools />

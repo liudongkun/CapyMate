@@ -18,6 +18,7 @@ import { createJevAdapter, type JevAdapter } from "../jev/adapter.ts";
 import { JevService } from "../jev/service.ts";
 import { presentChoicesTool } from "../jev/tools.ts";
 import { searchDescription, searchInputSchema, searchInstructions } from "../search.ts";
+import { spaceTools } from "../spaces/tools.ts";
 import type { AgentService } from "./service.ts";
 import { tanstackAgent } from "./tanstack-agent.ts";
 
@@ -147,6 +148,7 @@ export class ConversationAgent extends AbstractAgent {
     const browserAbort = new AbortController();
     const browserConfigured = !!(this.config.workerUrl && this.config.workerToken);
     const tools = [
+      ...spaceTools(this.service.spaces, this.owner, requestKey),
       ...computerTools(
         this.service.computer,
         this.service.files,

@@ -1,5 +1,46 @@
 /** English source copy is the lookup key, keeping English available without a second catalogue. */
 export const zhCN: Record<string, string> = {
+  Spaces: "空间",
+  Space: "空间",
+  "Create space": "创建空间",
+  "All spaces": "全部空间",
+  "Open space": "打开空间",
+  "Preparing space…": "正在准备空间…",
+  "Space preview": "空间预览",
+  "Space name": "空间名称",
+  "For example: Daily planner": "例如：每日计划",
+  "Start from": "选择起点",
+  "Blank page": "空白页面",
+  "Daily planner": "每日计划",
+  "Create with chat": "让助手创作",
+  "Your saved pages and mini apps.": "保存你的页面和小应用。",
+  "Create a small app, save it here, and keep using it.":
+    "把想法做成一个小应用，保存在这里，随时继续使用。",
+  "Your first space": "创建你的第一个空间",
+  "Start with a blank page or daily planner, or ask your assistant to build something for you.":
+    "从空白页面或每日计划开始，也可以让助手帮你制作。",
+  "Open space: {0}": "打开空间：{0}",
+  "Updated {0} · version {1}": "更新于 {0} · 版本 {1}",
+  "Edit space": "编辑空间",
+  "Save space": "保存空间",
+  "Modify with chat": "让助手修改",
+  "Reload saved version": "重新载入已保存版本",
+  "Space HTML": "空间 HTML",
+  Saved: "已保存",
+  "Saving…": "正在保存…",
+  "Not saved": "尚未保存",
+  "Space not found": "找不到这个空间",
+  "This space changed. Reload before saving again.": "空间已被修改，请重新载入后再保存。",
+  "Space data changed in another window. Reopen the space before continuing.":
+    "另一个窗口修改了空间数据，请重新打开空间后再继续。",
+  "Space data is too large.": "空间数据已超过容量上限。",
+  "Open the web app to use interactive space previews.": "请在 Web 端打开空间，使用交互预览。",
+  "Use self-contained HTML. Read window.openfuseSpace.state and call window.openfuseSpace.save(object) to save app data.":
+    "使用独立 HTML。通过 window.openfuseSpace.state 读取数据，调用 window.openfuseSpace.save(object) 保存。",
+  "Create a space for a daily planner with time blocks, todos and notes. Use a white, gray and blue style and persist its data with the space bridge.":
+    "请创建一个每日计划空间，包含时间块、待办和随记。采用白灰蓝风格，通过空间数据接口持久保存内容。",
+  "Read space {0} first, then help me improve it. Ask what I want changed before editing.":
+    "请先读取空间 {0}，再帮我完善它。修改前先问我想调整哪些内容。",
   Interviews: "面试",
   "View interviews": "查看面试安排",
   Interview: "面试",

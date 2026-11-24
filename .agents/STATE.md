@@ -1,6 +1,20 @@
 # 当前状态与交接
 
-最近核对日期为 2026-11-23，核对者 Codex。本文件用于 Codex 与 DSH 轮流接手，每完成一个可验证步骤后更新。
+最近核对日期为 2026-11-24，核对者 Codex。本文件用于 Codex 与 DSH 轮流接手，每完成一个可验证步骤后更新。
+
+## 最新交接：S1 创作空间
+
+Codex 在 `feat/creative-spaces` 完成用户截图中的「空间／创建空间」Web 首版：侧栏列表、空白页／每日计划模板、持久化 HTML 与独立应用数据、编辑改名，以及聊天／后台模型的 list/read/create/update 工具。详情见 `docs/CREATIVE_SPACES.zh-CN.md`。本次本地提交后释放负责人。下文旧分支记录保留，现场以本节和 git 为准。
+
+- 保留已有 `.gitignore` 修改和未跟踪 `.copilotkit/`，未纳入本次提交，未推送。
+- 复用 8081 Web、8787 API，不另开运行数据库。热更新期间曾连接失败，整页刷新后恢复实际聊天调用。
+- 31 项通过：`node --import tsx --import ./tests/setup.ts --test tests/spaces.test.ts tests/conversation-sdk.test.ts tests/model-worker.test.ts apps/mobile/test/i18n.test.ts`。
+- 类型检查、改动源码 Biome 和 `pnpm.cmd build:web` 通过。
+- UI 创建每日模板和空白页、改名、编辑 HTML、iframe 按钮保存进度，整页刷新后仍为 1。实际模型 list/read/update 修改原空间副标题后 count=1 保留，随后 create_space 创建灵感便签并正常打开。
+- 每日计划输入自动化遇到浏览器工具 iframe 焦点错误，未宣称该模板全部交互实测通过。原生预览尚未实现。
+- 账号隔离和 revision CAS；无同源权限 iframe 与 CSP。未实现删除归档、版本回退、共享、附件及日历授权。
+- 本地有「每日计划」「阅读清单 · 保存演示」「灵感便签」。截图 docs/assets/creative-spaces-menu.jpg 与 creative-spaces-reading.jpg。浏览器停在空间菜单。
+- 后续优先版本恢复、数据迁移和生成页面的交互回放；面试事项后续仍参照 B1。
 
 ## 当前负责人
 

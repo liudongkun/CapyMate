@@ -5,6 +5,7 @@ import {
   ChevronRight,
   CircleDollarSign,
   FileText,
+  FolderOpen,
   Globe2,
   Heart,
   Lightbulb,
@@ -1818,6 +1819,12 @@ export function AppsScreen() {
     }
   }
   const shortcuts = [
+    {
+      section: "spaces" as const,
+      title: "Spaces",
+      detail: "Your saved pages and mini apps.",
+      icon: FolderOpen,
+    },
     {
       section: "interviews" as const,
       title: "Interviews",

@@ -33,6 +33,7 @@ import type { Files } from "../files.ts";
 import { InterviewService } from "../interviews/service.ts";
 import { backgroundFailure } from "../log.ts";
 import { SearchService } from "../search.ts";
+import { SpacesService } from "../spaces/service.ts";
 import type { WorkspaceService } from "../workspace.ts";
 import { analyzeSpending } from "./finance.ts";
 import { executeModelTask, taskAnswers } from "./model.ts";
@@ -54,6 +55,7 @@ export class AgentService {
   readonly worker: TaskWorker;
   readonly search: SearchService;
   readonly interviews: InterviewService;
+  readonly spaces: SpacesService;
   private maintenance?: ReturnType<typeof setInterval>;
   private refreshing = false;
   constructor(
@@ -67,6 +69,7 @@ export class AgentService {
   ) {
     this.search = new SearchService(db);
     this.interviews = new InterviewService(db, workspace);
+    this.spaces = new SpacesService(db);
     this.worker = new TaskWorker(db, (owner, task, context) => this.execute(owner, task, context), {
       settled: (owner, task) => this.publishOutcome(owner, task),
     });

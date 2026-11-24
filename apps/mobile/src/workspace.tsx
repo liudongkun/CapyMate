@@ -22,7 +22,9 @@ export type Detail =
   | { type: "delegate"; goalId?: string; milestoneId?: string }
   | { type: "notifications" }
   | { type: "computer" }
-  | { type: "menu" };
+  | { type: "menu" }
+  | { type: "space"; spaceId: string }
+  | { type: "space-create" };
 export interface WorkspaceContextValue {
   workspace: Workspace;
   api: FuseApi;
