@@ -12,6 +12,7 @@ import type { AgentService } from "../engine/service.ts";
 import type { TaskContext } from "../engine/worker.ts";
 import { AppError } from "../errors.ts";
 import { backgroundFailure } from "../log.ts";
+import { FeedTranslator } from "./translation.ts";
 
 const collection = "discovery-feed";
 const id = "feed";
@@ -42,7 +43,17 @@ function sourceUrl(value: string) {
 }
 
 export class FeedService {
-  constructor(private readonly agent: AgentService) {}
+  private readonly translator: FeedTranslator;
+
+  constructor(private readonly agent: AgentService) {
+    this.translator = new FeedTranslator(agent.db, agent.config.model);
+  }
+
+  async translate(owner: string, ids: string[]) {
+    const state = await this.record(owner);
+    const items = state.items.filter((item) => ids.includes(item.id));
+    return this.translator.translate(owner, items);
+  }
 
   private async record(owner: string): Promise<FeedRecord> {
     const empty: FeedRecord = {

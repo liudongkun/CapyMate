@@ -1,5 +1,6 @@
 /** English source copy is the lookup key, keeping English available without a second catalogue. */
 export const zhCN: Record<string, string> = {
+  "Retry Chinese translation": "重试中文翻译",
   Discover: "发现",
   "Task activity": "任务动态",
   "Saved items": "已收藏",

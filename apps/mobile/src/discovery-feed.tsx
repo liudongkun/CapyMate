@@ -1,9 +1,6 @@
 import {
   Bookmark,
-  BookOpen,
-  Code2,
   ExternalLink,
-  Globe2,
   Heart,
   Info,
   type LucideIcon,
@@ -15,8 +12,14 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { Linking, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import type { AgentTask } from "../../../packages/domain/src/agent";
-import type { FeedItem, FeedSettings, FeedStatus } from "../../../packages/domain/src/feed";
+import type {
+  FeedItem,
+  FeedSettings,
+  FeedStatus,
+  FeedTranslation,
+} from "../../../packages/domain/src/feed";
 import { feedExcerpt, feedTitle } from "../../../packages/domain/src/feed-copy";
+import { FeedSourceIcon } from "./feed-icons";
 import { getLocale, t, useLanguage } from "./i18n";
 import { Button, colors, ErrorNotice, Field, Sheet, s } from "./ui";
 import { useWorkspace } from "./workspace";
@@ -33,7 +36,7 @@ function displayDate(date: string) {
 }
 
 export function DiscoveryFeed() {
-  useLanguage();
+  const language = useLanguage();
   const { api, ask, open } = useWorkspace();
   const [feed, setFeed] = useState<FeedStatus>();
   const [filter, setFilter] = useState<(typeof filters)[number]>("Latest");
@@ -43,6 +46,9 @@ export function DiscoveryFeed() {
   const [detail, setDetail] = useState<FeedItem>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [translations, setTranslations] = useState<Record<string, FeedTranslation>>({});
+  const [translationFailed, setTranslationFailed] = useState(false);
+  const [translationRetry, setTranslationRetry] = useState(0);
   const requestVersion = useRef(0);
   const report = (failure: unknown) =>
     setError(failure instanceof Error ? failure.message : String(failure));
@@ -104,6 +110,45 @@ export function DiscoveryFeed() {
       (filter !== "Saved items" || item.saved) &&
       (filter !== "Unread" || !item.read),
   );
+  const page = items.slice(0, visibleCount);
+  const translationIds =
+    language === "zh-CN"
+      ? page
+          .filter(
+            (item) =>
+              !translations[item.id] &&
+              (!/\p{Script=Han}/u.test(feedTitle(item.title)) ||
+                (!!feedExcerpt(item.excerpt) &&
+                  !/\p{Script=Han}/u.test(feedExcerpt(item.excerpt)))),
+          )
+          .slice(0, 12)
+          .map((item) => item.id)
+          .join(",")
+      : "";
+  useEffect(() => {
+    if (!translationIds) {
+      setTranslationFailed(false);
+      return;
+    }
+    let active = true;
+    const ids = translationIds.split(",");
+    setTranslationFailed(false);
+    void api.request<Record<string, FeedTranslation>>("/api/feed/translate", { ids }).then(
+      (result) => {
+        if (!active) return;
+        if (Object.keys(result).length) setTranslations((previous) => ({ ...previous, ...result }));
+        else setTranslationFailed(true);
+      },
+      () => {
+        if (active) setTranslationFailed(true);
+      },
+    );
+    return () => {
+      active = false;
+    };
+    // The retry counter explicitly replays the current batch.
+  }, [api, translationIds, translationRetry]);
+  const localCopy = (item: FeedItem) => (language === "zh-CN" ? translations[item.id] : undefined);
   const topics = [
     ...new Set([
       ...(feed?.settings.topics ?? []),
@@ -161,6 +206,11 @@ export function DiscoveryFeed() {
         )}
       </View>
       <ErrorNotice error={error} />
+      {translationFailed && (
+        <FilterLink selected={false} onPress={() => setTranslationRetry((count) => count + 1)}>
+          Retry Chinese translation
+        </FilterLink>
+      )}
       <View style={[s.row, { gap: 7, flexWrap: "wrap" }]}>
         {filters.map((value) => (
           <FilterLink
@@ -205,22 +255,9 @@ export function DiscoveryFeed() {
         </ScrollView>
       )}
       {feed && items.length === 0 && <Text style={s.muted}>{t("No matching updates yet.")}</Text>}
-      {items.slice(0, visibleCount).map((item) => (
+      {page.map((item) => (
         <View key={item.id} style={feedStyles.story}>
-          <View
-            style={[
-              feedStyles.sourceIcon,
-              { backgroundColor: item.action ? "#E5EFEB" : "#EAF0FA" },
-            ]}
-          >
-            {item.source === "arxiv.org" ? (
-              <BookOpen size={19} color="#326254" />
-            ) : item.source === "github.com" ? (
-              <Code2 size={19} color="#355A85" />
-            ) : (
-              <Globe2 size={19} color="#355A85" />
-            )}
-          </View>
+          <FeedSourceIcon item={item} />
           <View style={feedStyles.storyContent}>
             <View style={feedStyles.byline}>
               <Text
@@ -236,9 +273,9 @@ export function DiscoveryFeed() {
               </Text>
             </View>
             <Text accessibilityRole="header" style={feedStyles.title}>
-              {feedTitle(item.title)}
+              {localCopy(item)?.title ?? feedTitle(item.title)}
             </Text>
-            <StoryExcerpt item={item} />
+            <StoryExcerpt excerpt={localCopy(item)?.summary || feedExcerpt(item.excerpt)} />
             <View style={feedStyles.actions}>
               <FeedAction
                 label={item.liked ? "Unlike" : "Like"}
@@ -293,7 +330,9 @@ export function DiscoveryFeed() {
       )}
       {detail && (
         <Sheet title="Why this item?" onClose={() => setDetail(undefined)}>
-          <Text style={s.heading}>{detail.title}</Text>
+          <Text style={s.heading}>{localCopy(detail)?.title ?? detail.title}</Text>
+          {!!localCopy(detail)?.summary && <Text style={s.text}>{localCopy(detail)?.summary}</Text>}
+          {!!localCopy(detail) && <Text style={s.small}>{detail.title}</Text>}
           <Text style={s.text}>
             {t("Found while searching your topic “{0}”.", { 0: detail.topic })}
           </Text>
@@ -344,8 +383,7 @@ export function DiscoveryFeed() {
   );
 }
 
-function StoryExcerpt({ item }: { item: FeedItem }) {
-  const excerpt = feedExcerpt(item.excerpt);
+function StoryExcerpt({ excerpt }: { excerpt: string }) {
   return excerpt ? (
     <Text style={feedStyles.excerpt} numberOfLines={3}>
       {excerpt}
@@ -440,13 +478,6 @@ const feedStyles = StyleSheet.create({
     paddingBottom: 16,
     borderBottomColor: "#E3E9E7",
     borderBottomWidth: 1,
-  },
-  sourceIcon: {
-    width: 39,
-    height: 39,
-    borderRadius: 12,
-    alignItems: "center",
-    justifyContent: "center",
   },
   storyContent: { flex: 1, minWidth: 0, gap: 7 },
   byline: { flexDirection: "row", alignItems: "center", gap: 7 },

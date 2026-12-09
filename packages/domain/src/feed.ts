@@ -17,6 +17,8 @@ export const feedSettingsSchema = z.object({
 export type FeedSettings = z.infer<typeof feedSettingsSchema>;
 export const feedFeedbackSchema = z.enum(["like", "save", "read", "hide"]);
 
+export type FeedTranslation = { title: string; summary: string };
+
 export type FeedItem = {
   id: string;
   title: string;

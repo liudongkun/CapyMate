@@ -65,6 +65,18 @@ function adapter(spec: string) {
 }
 
 /** With OPENAI_BASE_URL set, a gateway model ID most likely needs the openai/ prefix. */
+export function completeModelText(model: string, system: string, content: string) {
+  const abortController = new AbortController();
+  const timeout = setTimeout(() => abortController.abort(), 30_000);
+  return chat({
+    adapter: adapter(model),
+    messages: [{ role: "user", content }],
+    systemPrompts: [system],
+    stream: false,
+    abortController,
+  }).finally(() => clearTimeout(timeout));
+}
+
 export function unknownProvider(
   provider: string,
   spec: string,

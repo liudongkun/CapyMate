@@ -9,6 +9,12 @@ export function feedRoutes(service: FeedService) {
   app.post("/settings", async (c) =>
     c.json(await service.configure(c.get("owner"), await c.req.json())),
   );
+  app.post("/translate", async (c) => {
+    const { ids } = z
+      .object({ ids: z.array(z.string().regex(/^[a-f0-9]{64}$/)).max(12) })
+      .parse(await c.req.json());
+    return c.json(await service.translate(c.get("owner"), ids));
+  });
   app.post("/refresh", async (c) => {
     const owner = c.get("owner");
     await service.refresh(owner);
