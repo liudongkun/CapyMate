@@ -22,6 +22,7 @@ import type { Store } from "./db.ts";
 import { agentRoutes } from "./engine/routes.ts";
 import { AgentService } from "./engine/service.ts";
 import { AppError } from "./errors.ts";
+import { feedRoutes } from "./feed/routes.ts";
 import { Files } from "./files.ts";
 import { GoogleAuth } from "./google-auth.ts";
 import { interviewRoutes } from "./interviews/routes.ts";
@@ -170,6 +171,7 @@ export async function createApp(
   app.route("/api/agent", agentRoutes(agent));
   app.route("/api/interviews", interviewRoutes(agent));
   app.route("/api/spaces", spacesRoutes(agent.spaces));
+  app.route("/api/feed", feedRoutes(agent.feed));
   app.route("/api/computer", computerRoutes(computer, files));
   app.get("/api/calendars", async (c) => c.json(await workspace.calendars(c.get("owner"))));
   app.get("/api/calendar/events", async (c) => {

@@ -149,6 +149,19 @@ export class ConversationAgent extends AbstractAgent {
     const browserConfigured = !!(this.config.workerUrl && this.config.workerToken);
     const tools = [
       ...spaceTools(this.service.spaces, this.owner, requestKey),
+      defineTool({
+        name: "follow_feed_topics",
+        description:
+          "Add topics to the user's personal discovery feed and enable scheduled public web search. Only use when the user explicitly asks to follow a topic or receive recurring updates. Use short public search terms. Do not include personal facts, credentials, private documents, or chat excerpts.",
+        parameters: z.object({ topics: z.array(z.string().trim().min(2).max(120)).min(1).max(5) }),
+        execute: async ({ topics }) => {
+          const { settings, nextRunAt, searchEnabled } = await this.service.feed.follow(
+            this.owner,
+            topics,
+          );
+          return { settings, nextRunAt, searchEnabled };
+        },
+      }),
       ...computerTools(
         this.service.computer,
         this.service.files,

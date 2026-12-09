@@ -29,6 +29,7 @@ import { ComputerService } from "../computer.ts";
 import type { Config } from "../config.ts";
 import type { Store } from "../db.ts";
 import { AppError } from "../errors.ts";
+import { FeedService } from "../feed/service.ts";
 import type { Files } from "../files.ts";
 import { InterviewService } from "../interviews/service.ts";
 import { backgroundFailure } from "../log.ts";
@@ -56,6 +57,7 @@ export class AgentService {
   readonly search: SearchService;
   readonly interviews: InterviewService;
   readonly spaces: SpacesService;
+  readonly feed: FeedService;
   private maintenance?: ReturnType<typeof setInterval>;
   private refreshing = false;
   constructor(
@@ -70,6 +72,7 @@ export class AgentService {
     this.search = new SearchService(db);
     this.interviews = new InterviewService(db, workspace);
     this.spaces = new SpacesService(db);
+    this.feed = new FeedService(this);
     this.worker = new TaskWorker(db, (owner, task, context) => this.execute(owner, task, context), {
       settled: (owner, task) => this.publishOutcome(owner, task),
     });
@@ -114,6 +117,7 @@ export class AgentService {
     if (this.refreshing) return;
     this.refreshing = true;
     try {
+      await this.feed.scheduleDue();
       // Recover publications if the process exited after committing an outcome.
       for (const { owner, value } of await this.db.scan<AgentTask>("tasks"))
         await this.publishOutcome(owner, value);
@@ -234,34 +238,36 @@ export class AgentService {
     )
       throw new AppError("Finish or cancel some tasks before adding more", 409);
     const titles =
-      input.kind === "interview"
-        ? [
-            "Read interview mail",
-            "Reconcile arrangements and evidence",
-            "Update interview reminders",
-          ]
-        : input.kind === "document"
+      input.kind === "feed"
+        ? ["Discover updates"]
+        : input.kind === "interview"
           ? [
-              "Find the source document",
-              "Fill a new copy",
-              "Prepare a reply",
-              "Wait for your decision",
-              "Record the outcome",
+              "Read interview mail",
+              "Reconcile arrangements and evidence",
+              "Update interview reminders",
             ]
-          : input.kind === "monitor"
+          : input.kind === "document"
             ? [
-                "Check the source",
-                "Compare with the last observation",
-                "Report a meaningful change",
+                "Find the source document",
+                "Fill a new copy",
+                "Prepare a reply",
+                "Wait for your decision",
+                "Record the outcome",
               ]
-            : input.kind === "finance"
-              ? ["Validate transactions", "Calculate the summary", "Save your tracker"]
-              : [
-                  "Understand the outcome",
-                  "Plan the work",
-                  "Use connected tools",
-                  "Return a result",
-                ];
+            : input.kind === "monitor"
+              ? [
+                  "Check the source",
+                  "Compare with the last observation",
+                  "Report a meaningful change",
+                ]
+              : input.kind === "finance"
+                ? ["Validate transactions", "Calculate the summary", "Save your tracker"]
+                : [
+                    "Understand the outcome",
+                    "Plan the work",
+                    "Use connected tools",
+                    "Return a result",
+                  ];
     const task: AgentTask = {
       id,
       title: input.title ?? input.prompt.slice(0, 90),
@@ -868,6 +874,7 @@ export class AgentService {
         );
       else return { status: "waiting_approval" };
     }
+    if (task.kind === "feed") return this.feed.run(owner, task, context);
     if (task.kind === "interview") {
       await context.guard();
       const book = await this.interviews.sync(owner, String(task.state.connectionId), () =>

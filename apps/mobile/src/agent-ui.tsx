@@ -35,6 +35,7 @@ import type {
   RunEvent,
 } from "../../../packages/domain/src/agent";
 import { useAgentWorkspace } from "./agent-workspace";
+import { DiscoveryFeed } from "./discovery-feed";
 import { getLocale, setLanguage, t, useLanguage } from "./i18n";
 import { ActivityScreen, ConnectionsScreen } from "./screens";
 import {
@@ -193,6 +194,24 @@ export function ChatWork() {
   );
 }
 export function AgentActivityScreen() {
+  useLanguage();
+  const [view, setView] = useState<"discover" | "tasks">("discover");
+  return (
+    <View style={{ gap: 18 }}>
+      <View style={[s.row, { gap: 8 }]}>
+        <Button small primary={view === "discover"} onPress={() => setView("discover")}>
+          Discover
+        </Button>
+        <Button small primary={view === "tasks"} onPress={() => setView("tasks")}>
+          Task activity
+        </Button>
+      </View>
+      {view === "discover" ? <DiscoveryFeed /> : <TaskActivity />}
+    </View>
+  );
+}
+
+function TaskActivity() {
   useLanguage();
   const { data } = useAgentWorkspace();
   const [filter, setFilter] = useState("All");
