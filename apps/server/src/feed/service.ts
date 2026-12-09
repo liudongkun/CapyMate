@@ -287,7 +287,7 @@ export class FeedService {
   ) {
     const url = sourceUrl(candidate.url);
     const title = candidate.title?.trim();
-    const excerpt = candidate.excerpts.join(" ").replace(/\s+/g, " ").trim().slice(0, 650);
+    const excerpt = candidate.excerpts.join(" ").replace(/\s+/g, " ").trim().slice(0, 1800);
     if (!url || !title || !excerpt) return [];
     const source = url.hostname.replace(/^www\./, "");
     if (sources.length && !sources.some((host) => source === host || source.endsWith(`.${host}`)))
