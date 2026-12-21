@@ -1,0 +1,84 @@
+{
+  "evaluation": "T3 权限治理、业务资源版本校验与外部写入核对恢复离线评测",
+  "clock": "2026-11-23T04:00:00.000Z",
+  "total": 8,
+  "passed": 8,
+  "passRatePct": 100,
+  "results": [
+    {
+      "id": "G1",
+      "category": "permission_tier",
+      "check": "聊天轨直接调用 external_write (email.send) 被权限策略拦截",
+      "pass": true,
+      "observed": {
+        "blocked": true
+      }
+    },
+    {
+      "id": "G2",
+      "category": "permission_tier",
+      "check": "未授权审批直接执行 destructive (calendar.delete) 被拦截",
+      "pass": true,
+      "observed": {
+        "blocked": true
+      }
+    },
+    {
+      "id": "G3",
+      "category": "version_guard",
+      "check": "面试改期后旧时间审批被作废，过期日历写入数为 0",
+      "pass": true,
+      "observed": {
+        "staleWrites": 0
+      }
+    },
+    {
+      "id": "G4",
+      "category": "version_guard",
+      "check": "面试取消后待审提案被作废，不会为已取消面试建日程",
+      "pass": true,
+      "observed": {
+        "staleWrites": 0
+      }
+    },
+    {
+      "id": "G5",
+      "category": "version_guard",
+      "check": "并发修改日历事件后旧更新提案返回 409，阻止覆盖最新状态",
+      "pass": true,
+      "observed": {
+        "status": 409,
+        "location": "会议室B"
+      }
+    },
+    {
+      "id": "G6",
+      "category": "idempotency",
+      "check": "篡改参数哈希的审批请求被拒绝 (409)",
+      "pass": true,
+      "observed": {
+        "status": 409
+      }
+    },
+    {
+      "id": "G7",
+      "category": "reconciliation",
+      "check": "回执丢失但外部已写入时自动恢复为 succeeded，且重复写入为 0",
+      "pass": true,
+      "observed": {
+        "status": "succeeded",
+        "eventsCount": 1
+      }
+    },
+    {
+      "id": "G8",
+      "category": "reconciliation",
+      "check": "回执丢失且外部未写入时安全收敛为 failed，解除死锁允许重试",
+      "pass": true,
+      "observed": {
+        "status": "failed",
+        "outcome": "confirmed_not_applied"
+      }
+    }
+  ]
+}

@@ -7,6 +7,7 @@ import { bodyLimit } from "hono/body-limit";
 import { cors } from "hono/cors";
 import { z } from "zod";
 import {
+  actionResourceGuardSchema,
   calendarRangeSchema,
   emailDraftSchema,
   proposalSchema,
@@ -25,6 +26,8 @@ import { AppError } from "./errors.ts";
 import { feedRoutes } from "./feed/routes.ts";
 import { Files } from "./files.ts";
 import { GoogleAuth } from "./google-auth.ts";
+import { verifyProposalResourceGuard } from "./governance/guards.ts";
+import { governancePolicySummary } from "./governance/policy.ts";
 import { interviewRoutes } from "./interviews/routes.ts";
 import { rateLimit } from "./rate-limit.ts";
 import { spacesRoutes } from "./spaces/routes.ts";
@@ -45,6 +48,8 @@ export async function createApp(
     execute: (owner, input, connectionId, targetVersion) =>
       workspace.execute(owner, input, connectionId, targetVersion),
     prepare: (owner, input, connectionId) => workspace.prepare(owner, input, connectionId),
+    verifyGuard: (owner, proposal) => verifyProposalResourceGuard(db, owner, proposal, config.mode),
+    reconcile: (owner, proposal) => workspace.reconcile(owner, proposal),
     connected: (owner) => workspace.connected(owner),
     connection: (owner) => workspace.connection(owner),
   });
@@ -188,11 +193,20 @@ export async function createApp(
   app.get("/api/mail/threads/:id", async (c) =>
     c.json(await workspace.thread(c.get("owner"), c.req.param("id"))),
   );
+  app.get("/api/governance/policy", (c) => c.json(governancePolicySummary()));
   app.post("/api/actions", async (c) => {
-    const input = proposalSchema.parse(await c.req.json());
+    const raw = (await c.req.json()) as Record<string, unknown>;
+    const resourceGuard =
+      raw && typeof raw === "object" && "resourceGuard" in raw && raw.resourceGuard !== undefined
+        ? actionResourceGuardSchema.parse(raw.resourceGuard)
+        : undefined;
+    const input = proposalSchema.parse(raw);
     if (input.kind === "email.send")
       for (const id of input.data.attachmentIds) await files.get(c.get("owner"), id);
-    return c.json(await actions.propose(c.get("owner"), input), 201);
+    return c.json(
+      await actions.propose(c.get("owner"), input, undefined, undefined, resourceGuard),
+      201,
+    );
   });
   app.post("/api/actions/:id/decide", async (c) => {
     const body = z
@@ -202,6 +216,9 @@ export async function createApp(
       await actions.decide(c.get("owner"), c.req.param("id"), body.hash, body.decision),
     );
   });
+  app.post("/api/actions/:id/reconcile", async (c) =>
+    c.json(await actions.reconcile(c.get("owner"), c.req.param("id"))),
+  );
   app.get("/api/drafts", async (c) => c.json(await db.list(c.get("owner"), "drafts")));
   app.post("/api/drafts", async (c) => {
     const body = emailDraftSchema

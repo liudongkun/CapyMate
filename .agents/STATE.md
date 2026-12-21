@@ -2,6 +2,22 @@
 
 最近核对日期为 2026-12-21，核对者 Antigravity。本文件用于多 Agent 与用户轮流接手，每完成一个可验证步骤后更新。
 
+## 最新交接：T3 权限治理、业务资源版本校验与外部写入核对恢复
+
+- 基于 `liudongkun/seahare` 的 `3a235a9`（T2）完成 T3 权限治理增量，全部改动留待确认提交。
+- 新增 `packages/domain/src/governance.ts`（`PermissionTier`、`ActionResourceGuard`、`ActionReconciliation`、`ToolPolicyEntry`）并向后兼容扩展 `ActionProposal`。
+- 新增 `apps/server/src/governance/policy.ts`（四级工具/动作权限策略表与 `assertToolPermission` 校验）和 `apps/server/src/governance/guards.ts`（面试资源自动版本绑定 `detectInterviewResourceGuard`、放行前实时校验 `verifyProposalResourceGuard`、面试变更主动失效 `invalidateStaleInterviewProposals`、`sample` 日历内容版本指纹 `computeCalendarEventVersion`）。
+- 升级 `apps/server/src/actions.ts`、`apps/server/src/workspace.ts`、`apps/server/src/interviews/service.ts`、`apps/server/src/app.ts`：
+  - `resourceGuard` 纳入 `proposal.hash` 签名；审批放行前校验权限与资源版本；面试改期/取消自动作废旧待审提案；`sample` 日历 `update/delete` 补齐版本冲突拦截（409）。
+  - 新增 `ActionService.reconcile()`、`WorkspaceService.reconcile()` 与 `POST /api/actions/:id/reconcile`、`GET /api/governance/policy`，实现 `outcome_unknown` 只读外部对账恢复（已落地收敛为 `succeeded` 且 0 重复写；未落地收敛为 `failed` 解锁重试；截断/断连保持 `still_unknown`）。
+- 验证与评测证据：
+  - `pnpm.cmd typecheck` 与改动源码 Biome 检查通过。
+  - `node --import tsx --import ./tests/setup.ts --test tests/governance.test.ts tests/actions.test.ts tests/interviews.test.ts tests/memory.test.ts tests/workflows.test.ts`：**64 / 64 通过**。
+  - B1 能力基线 `tests/evals/personal-assistant-baseline.ts`：**8/10 → 9/10**（**A1 由 gap 转为 supported，staleWrites=0**，仅剩 N1）。
+  - T3 专项评测 `tests/evals/governance-eval.ts`（快照见 `docs/evals/governance-eval-2026-12-21.json`）：**8/8（100%）通过**。
+- 面试复盘文档已追加「记录 02 · 权限治理」：`docs/INTERVIEW_PREP_LOG.zh-CN.md`。
+- 边界与下一步：尚未在真实 Google OAuth 账号执行 live 日历对账端到端实测；下一步推进 **Proactive Agent 统一事件层 + 自然语言邮件候选抽取与确认（解决最后 1 个基线缺口 N1，实现 B1 10/10）**。本轮收工后释放负责人。
+
 ## 最新交接：T2 Memory & Context Engineering（分层记忆与预算化上下文）
 
 - 工作区 `C:\Users\DELL\orca\workspaces\openfuse\seahare` 分支 `liudongkun/seahare` 已通过 `git merge --ff-only feat/creative-spaces` 对齐至 `bfb182c`，并在其上完成 T2（分层记忆、冲突更新、混合语义召回、时间衰减与 Token 预算上下文构建），全部改动留待用户确认是否提交。

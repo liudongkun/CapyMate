@@ -1,12 +1,16 @@
 import { createHash, randomUUID } from "node:crypto";
 import {
   type ActionProposal,
+  type ActionReconciliation,
+  type ActionResourceGuard,
   type CalendarEvent,
   type ProposalInput,
   proposalSchema,
 } from "../../../packages/domain/src/index.ts";
 import type { Store } from "./db.ts";
 import { AppError } from "./errors.ts";
+import type { GuardCheckResult } from "./governance/guards.ts";
+import { assertToolPermission, classifyActionTier } from "./governance/policy.ts";
 
 interface Options {
   execute: (
@@ -23,7 +27,10 @@ interface Options {
     input: ProposalInput;
     target?: CalendarEvent;
     targetVersion?: string;
+    resourceGuard?: ActionResourceGuard;
   }>;
+  verifyGuard?: (owner: string, proposal: ActionProposal) => Promise<GuardCheckResult>;
+  reconcile?: (owner: string, proposal: ActionProposal) => Promise<ActionReconciliation>;
   connected: (owner: string) => Promise<boolean>;
   connection?: (owner: string) => Promise<{ id: string; account: string } | null>;
   now?: () => number;
@@ -41,6 +48,7 @@ export class ActionService {
     raw: unknown,
     idempotencyKey?: string,
     taskId?: string,
+    explicitGuard?: ActionResourceGuard,
   ): Promise<ActionProposal> {
     const id =
       idempotencyKey === undefined
@@ -56,6 +64,8 @@ export class ActionService {
       throw new AppError("Connect Google before preparing an action", 409);
     const prepared = await this.options.prepare?.(owner, parsed, connection?.id);
     const input = proposalSchema.parse(prepared?.input ?? parsed);
+    const resourceGuard = explicitGuard ?? prepared?.resourceGuard;
+    const policyTier = classifyActionTier(input.kind);
     const title =
       input.kind === "email.send"
         ? `Send “${input.data.subject}”`
@@ -69,10 +79,12 @@ export class ActionService {
       title,
       kind: input.kind,
       data: input.data,
+      policyTier,
       account: connection?.account,
       connectionId: connection?.id,
       target: prepared?.target,
       targetVersion: prepared?.targetVersion,
+      ...(resourceGuard ? { resourceGuard } : {}),
       status: "awaiting_review",
       hash: createHash("sha256")
         .update(
@@ -81,6 +93,7 @@ export class ActionService {
             connection,
             target: prepared?.target,
             targetVersion: prepared?.targetVersion,
+            ...(resourceGuard ? { resourceGuard } : {}),
           }),
         )
         .digest("hex"),
@@ -147,6 +160,25 @@ export class ActionService {
           409,
         );
     }
+    if (decision === "approve") {
+      assertToolPermission(proposal.kind, { surface: "action_gate", approved: true });
+      if (this.options.verifyGuard && proposal.resourceGuard) {
+        const check = await this.options.verifyGuard(owner, proposal);
+        if (!check.ok) {
+          const reason =
+            check.reason ?? "Linked resource changed since review. Prepare a fresh proposal.";
+          const stale = await this.db.compareAndSwap<ActionProposal>(
+            owner,
+            "actions",
+            id,
+            { status: "awaiting_review", hash },
+            { status: "expired", error: reason },
+          );
+          if (stale) await this.record(owner, stale, reason);
+          throw new AppError(reason, 409);
+        }
+      }
+    }
     const claimed = await this.db.claim<ActionProposal>(
       owner,
       id,
@@ -205,6 +237,40 @@ export class ActionService {
     await this.record(owner, finished, finished.result ?? finished.error ?? finished.status);
     return finished;
   }
+
+  /**
+   * Read-only reconciliation for actions stuck in `outcome_unknown` (e.g. lost provider
+   * receipt or server crash mid-execution). Confirms whether the external write landed
+   * without blindly retrying side effects.
+   */
+  async reconcile(owner: string, id: string): Promise<ActionProposal> {
+    const proposal = await this.db.get<ActionProposal>(owner, "actions", id);
+    if (!proposal) throw new AppError("Action not found", 404);
+    if (proposal.status !== "outcome_unknown") return proposal;
+    if (!this.options.reconcile)
+      throw new AppError("Reconciliation is not configured for this action service", 503);
+
+    const check = await this.options.reconcile(owner, proposal);
+    const patch: Partial<ActionProposal> =
+      check.outcome === "confirmed_applied"
+        ? { status: "succeeded", result: check.detail, error: undefined, reconciliation: check }
+        : check.outcome === "confirmed_not_applied"
+          ? { status: "failed", error: check.detail, reconciliation: check }
+          : { reconciliation: check };
+
+    const updated = await this.db.compareAndSwap<ActionProposal>(
+      owner,
+      "actions",
+      id,
+      { status: "outcome_unknown" },
+      patch,
+    );
+    const current = updated ?? (await this.db.get<ActionProposal>(owner, "actions", id));
+    if (!current) throw new AppError("Action not found", 404);
+    if (updated) await this.record(owner, updated, check.detail);
+    return current;
+  }
+
   private async record(owner: string, action: ActionProposal, detail: string) {
     await this.db.put(owner, "activity", {
       id: randomUUID(),

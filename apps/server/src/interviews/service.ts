@@ -3,6 +3,7 @@ import type { InterviewBook, InterviewItem } from "../../../../packages/domain/s
 import type { AgentMemory } from "../../../../packages/domain/src/memory.ts";
 import type { Store } from "../db.ts";
 import { AppError } from "../errors.ts";
+import { invalidateStaleInterviewProposals } from "../governance/guards.ts";
 import { resolveEffectivePreference } from "../memory/reconciler.ts";
 import type { WorkspaceService } from "../workspace.ts";
 import { applyInterviewMails, interviewHash } from "./events.ts";
@@ -105,7 +106,10 @@ export class InterviewService {
         { revision: previous.revision },
         { ...next },
       );
-      if (saved) return saved;
+      if (saved) {
+        await invalidateStaleInterviewProposals(this.db, owner, saved.items, now);
+        return saved;
+      }
     }
     throw new AppError("Interview state changed repeatedly. Please retry.", 409);
   }

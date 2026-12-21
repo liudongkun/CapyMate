@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { ActionReconciliation, ActionResourceGuard, PermissionTier } from "./governance.ts";
 
 export type WorkspaceMode = "sample" | "live";
 export type Section =
@@ -149,6 +150,9 @@ export type ProposalInput = z.infer<typeof proposalSchema>;
 export interface ActionProposal {
   target?: CalendarEvent;
   targetVersion?: string;
+  policyTier?: PermissionTier;
+  resourceGuard?: ActionResourceGuard;
+  reconciliation?: ActionReconciliation;
   taskId?: string;
   account?: string;
   connectionId?: string;
@@ -212,6 +216,13 @@ export interface ExecutionBackend {
 }
 
 export type { ComputerCommand, ComputerDirectory, ComputerSnapshot } from "./computer.ts";
+export type {
+  ActionReconciliation,
+  ActionResourceGuard,
+  PermissionTier,
+  ToolPolicyEntry,
+} from "./governance.ts";
+export { actionResourceGuardSchema, permissionTierSchema } from "./governance.ts";
 export type {
   AgentMemory,
   ContextBuildTrace,

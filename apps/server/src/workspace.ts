@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { localDateTime } from "../../../packages/domain/src/date-time.ts";
 import type {
   ActionProposal,
+  ActionReconciliation,
   ActivityEntry,
   Artifact,
   BrowserSession,
@@ -19,6 +20,7 @@ import type { Store } from "./db.ts";
 import { AppError } from "./errors.ts";
 import type { Files } from "./files.ts";
 import type { GoogleAuth } from "./google-auth.ts";
+import { computeCalendarEventVersion, detectInterviewResourceGuard } from "./governance/guards.ts";
 
 export class WorkspaceService {
   private seeding = new Map<string, Promise<void>>();
@@ -394,7 +396,28 @@ export class WorkspaceService {
       for (const id of input.data.attachmentIds) await this.files.get(owner, id);
       return { input };
     }
-    if (input.kind === "calendar.create" || this.config.mode === "sample") return { input };
+    const interviewGuard = await detectInterviewResourceGuard(this.db, owner, connectionId, input);
+    if (input.kind === "calendar.create") {
+      return { input, ...(interviewGuard ? { resourceGuard: interviewGuard } : {}) };
+    }
+    if (this.config.mode === "sample") {
+      const event = await this.db.get<CalendarEvent>(owner, "events", input.data.eventId);
+      if (!event) throw new AppError("Calendar event not found", 404);
+      const targetVersion = computeCalendarEventVersion(event);
+      return {
+        input:
+          input.kind === "calendar.delete"
+            ? { ...input, data: { ...input.data, title: event.title } }
+            : input,
+        target: event,
+        targetVersion,
+        resourceGuard: interviewGuard ?? {
+          kind: "calendar_event",
+          resourceId: event.id,
+          expectedVersion: targetVersion,
+        },
+      };
+    }
     const reviewed = await this.google(owner, connectionId).reviewEvent(
       input.data.calendarId,
       input.data.eventId,
@@ -406,6 +429,7 @@ export class WorkspaceService {
           : input,
       target: reviewed.event,
       targetVersion: reviewed.version,
+      ...(interviewGuard ? { resourceGuard: interviewGuard } : {}),
     };
   }
   async execute(
@@ -432,11 +456,23 @@ export class WorkspaceService {
         });
         return `Saved to local sent mail · ${id}`;
       }
-      if (input.kind === "calendar.delete") {
-        await this.db.remove(owner, "events", input.data.eventId);
-        return "Removed from local calendar";
+      if (input.kind === "calendar.delete" || input.kind === "calendar.update") {
+        const current = await this.db.get<CalendarEvent>(owner, "events", input.data.eventId);
+        if (!current) throw new AppError("Calendar event not found", 404);
+        if (targetVersion && computeCalendarEventVersion(current) !== targetVersion) {
+          throw new AppError(
+            "Calendar event changed since review. Open its latest state and prepare a fresh proposal.",
+            409,
+          );
+        }
+        if (input.kind === "calendar.delete") {
+          await this.db.remove(owner, "events", input.data.eventId);
+          return "Removed from local calendar";
+        }
+        await this.db.put(owner, "events", { ...input.data, id: input.data.eventId });
+        return `Saved to local calendar · ${input.data.eventId}`;
       }
-      const id = input.kind === "calendar.update" ? input.data.eventId : randomUUID();
+      const id = randomUUID();
       await this.db.put(owner, "events", { ...input.data, id });
       return `Saved to local calendar · ${id}`;
     }
@@ -478,6 +514,130 @@ export class WorkspaceService {
         : await google.updateEvent(input.data.eventId, input.data, targetVersion);
     await this.db.put(owner, "events", event);
     return `Google Calendar event · ${event.id}`;
+  }
+
+  /**
+   * Read-only provider lookup used to resolve `outcome_unknown` actions after a lost receipt
+   * or interrupted execution without duplicating external writes.
+   */
+  async reconcile(owner: string, proposal: ActionProposal): Promise<ActionReconciliation> {
+    const checkedAt = new Date().toISOString();
+    const connection = await this.connection(owner);
+    if (!connection || (proposal.connectionId && connection.id !== proposal.connectionId)) {
+      return {
+        checkedAt,
+        outcome: "still_unknown",
+        detail:
+          "Original account connection is unavailable or changed; reconnect before reconciling.",
+      };
+    }
+
+    if (proposal.kind === "calendar.create" || proposal.kind === "calendar.update") {
+      const title = typeof proposal.data.title === "string" ? proposal.data.title : "";
+      const start = typeof proposal.data.start === "string" ? proposal.data.start : "";
+      const end = typeof proposal.data.end === "string" ? proposal.data.end : "";
+      const calendarId =
+        typeof proposal.data.calendarId === "string" ? proposal.data.calendarId : "primary";
+      const eventId = typeof proposal.data.eventId === "string" ? proposal.data.eventId : undefined;
+      const allDay = proposal.data.allDay === true;
+
+      const page = await this.eventsPage(owner, {
+        calendarId,
+        ...(!allDay && start && end ? { timeMin: start, timeMax: end } : {}),
+      });
+      if (!page) {
+        return {
+          checkedAt,
+          outcome: "still_unknown",
+          detail: "Calendar provider is disconnected; cannot reconcile.",
+        };
+      }
+      const matched = page.events.find((event) => {
+        if (eventId && event.id !== eventId) return false;
+        return event.title === title && event.start === start && event.end === end;
+      });
+      if (matched) {
+        return {
+          checkedAt,
+          outcome: "confirmed_applied",
+          externalId: matched.id,
+          detail: `Reconciled: calendar event already exists · ${matched.id}`,
+        };
+      }
+      if (page.truncated) {
+        return {
+          checkedAt,
+          outcome: "still_unknown",
+          detail: "Calendar query was truncated; inspect the calendar manually before retrying.",
+        };
+      }
+      return {
+        checkedAt,
+        outcome: "confirmed_not_applied",
+        detail: "Reconciled: no matching calendar event found; safe to prepare a fresh proposal.",
+      };
+    }
+
+    if (proposal.kind === "calendar.delete") {
+      const eventId = typeof proposal.data.eventId === "string" ? proposal.data.eventId : "";
+      const calendarId =
+        typeof proposal.data.calendarId === "string" ? proposal.data.calendarId : "primary";
+      const page = await this.eventsPage(owner, { calendarId });
+      if (!page || page.truncated) {
+        return {
+          checkedAt,
+          outcome: "still_unknown",
+          detail: "Calendar state could not be fully verified for deletion.",
+        };
+      }
+      const stillPresent = page.events.some((event) => event.id === eventId);
+      return stillPresent
+        ? {
+            checkedAt,
+            outcome: "confirmed_not_applied",
+            detail: `Reconciled: calendar event ${eventId} still exists; deletion did not apply.`,
+          }
+        : {
+            checkedAt,
+            outcome: "confirmed_applied",
+            externalId: eventId,
+            detail: `Reconciled: calendar event ${eventId} is already absent.`,
+          };
+    }
+
+    // email.send reconciliation checks Sent mail for matching subject, recipients and creation window.
+    const subject = typeof proposal.data.subject === "string" ? proposal.data.subject : "";
+    const to = Array.isArray(proposal.data.to)
+      ? proposal.data.to.filter((v): v is string => typeof v === "string").sort()
+      : [];
+    const createdMs = Date.parse(proposal.createdAt) || 0;
+    const sentList =
+      this.config.mode === "sample"
+        ? (await this.db.list<Mail>(owner, "mail")).filter((mail) => /^Sent\b/i.test(mail.label))
+        : await this.google(owner, connection.id).listMail(
+            `in:sent subject:"${subject.replace(/"/g, "")}"`,
+          );
+    const foundMail = sentList.find((mail) => {
+      const mailTo = [...mail.to].sort();
+      return (
+        mail.subject === subject &&
+        JSON.stringify(mailTo) === JSON.stringify(to) &&
+        Date.parse(mail.date) >= createdMs - 60_000
+      );
+    });
+    if (foundMail) {
+      return {
+        checkedAt,
+        outcome: "confirmed_applied",
+        externalId: foundMail.id,
+        detail: `Reconciled: sent message already exists · ${foundMail.id}`,
+      };
+    }
+    return {
+      checkedAt,
+      outcome: "confirmed_not_applied",
+      detail: "Reconciled: no matching sent email found; safe to prepare a fresh proposal.",
+    };
   }
   async importAttachment(owner: string, reference: string): Promise<Artifact> {
     const connection = await this.connection(owner);

@@ -126,3 +126,87 @@
 
 7. **Q：你们的 Personal Agent 有没有个人知识库（RAG）？Memory 和个人知识库怎么区分与配合？**  
    **A**：我们将**动态记忆（Memory）**与**个人资料知识库（Personal RAG）**显式解耦。Memory 管的是关于“我”的动态状态与习惯（体量精炼但高频冲突，如偏好改口、单次例外、活跃任务态），核心在分层、演进链与预算裁剪；个人资料（邮件、日历、PDF、笔记）管的是客观内容查证。对强状态演进的邮件/日程，我们用**确定性状态机 + Agentic Search（按需工具检索）+ 原文证据链**，避免无脑丢进文档向量库导致旧邀请与新改期同时召回引发幻觉或 Prompt Injection；若用户需要接入个人 Markdown 笔记或论文 PDF 库，则以**可选只读 RAG 插件（MCP/Tool）**挂载，只提供带引用的事实证据，绝不直接改写 Memory 画像。
+
+---
+
+## 记录 02 · 2026-12-21 · 权限治理、业务资源版本校验与外部写入核对恢复（T3）
+
+### 1. 业务背景与改造前痛点（Why）
+
+虽然上游 OpenFuse 的 `apps/server/src/actions.ts` 已经提供了审批流、参数 Hash 绑定、`idempotencyKey` 幂等和 `outcome_unknown` 标记，但在真实 Personal Agent 场景中仍有 3 个关键生产缺口：
+1. **缺少跨模块业务资源版本校验（基线缺口 A1）**：当 Agent 为“周三 15:00 星河一面”准备好日历审批提案后，如果 HR 紧接着发来改期邮件（改为周四 16:00），用户随后点批准旧提案，系统仍会把“周三 15:00”这个过期安排写入日历（因为上游 `calendar.create` 没有任何业务版本约束，且 `sample` 模式连 `calendar.update/delete` 都没有版本校验）。
+2. **`outcome_unknown` 恢复死锁**：如果外部日历/邮箱写入请求发出后发生网络超时或服务端重启，上游会正确阻止盲目重试（保住幂等），但缺少**只读查证外部提供方以收敛状态**的机制，导致动作长期卡死在 `outcome_unknown`。
+3. **工具权限边界分散在代码各处**：只读查询、本地写入、外部高风险写入与破坏性删除缺少统一的声明式权限分层策略表与运行时校验守卫。
+
+---
+
+### 2. 上游底座 vs 个人增量边界（面试必清）
+
+| 能力 | 上游 OpenFuse 原生已有 | 本次个人二开增量（T3） |
+| --- | --- | --- |
+| 读写隔离与审批流 | 外部写入走 `ActionProposal`，不在聊天循环直接执行 | 新增声明式四级工具权限策略表（`read_only / local_write / external_write / destructive`）与运行时 `assertToolPermission` 校验 + `GET /api/governance/policy`（[policy.ts](../apps/server/src/governance/policy.ts)） |
+| 参数绑定与幂等 | `proposal.hash` 锁住 `{input, connection, target, targetVersion}`；`claim()` 原子 SQL 抢占防并发重放 | 将 `resourceGuard` 纳入 `proposal.hash` 密码学摘要；记录 `policyTier`，防篡改与越权执行 |
+| 资源版本校验 | 仅 `live` 模式 Google Calendar `update/delete` 走 ETag | 新增跨模块 `ActionResourceGuard`（[guards.ts](../apps/server/src/governance/guards.ts)）：① 自动绑定关联面试的 `(resourceId, expectedVersion, expectedStart, expectedStatus)`；② 面试改期/取消时主动 CAS 作废待审旧提案；③ 审批放行前实时二次核验 `verifyProposalResourceGuard`（拦截 409）；④ 补齐 `sample` 模式日历事件的确定性内容版本指纹校验 |
+| 回执丢失恢复 | `outcome_unknown` 状态阻止重复调用 `execute()` | 新增只读对账恢复 `ActionService.reconcile()` + `WorkspaceService.reconcile()` + `POST /api/actions/:id/reconcile`：查外部日历/已发送邮件确认是否落地，已落地自动收敛为 `succeeded`（0 重复写），确认未落地收敛为 `failed` 解除死锁 |
+
+---
+
+### 3. 核心设计亮点（How）
+
+1. **双重版本失效门禁（Proactive Invalidation + Verify-Before-Claim）**
+   - **主动推送失效**：`InterviewService.ingest()` 通过 CAS 提交新版面试账本后，立即调用 `invalidateStaleInterviewProposals()` 扫描当前账号所有处于 `awaiting_review` 且绑定该面试的提案，若版本号/时间/状态已变，原子 CAS 标记 `expired` 并写入审计活动日志。
+   - **放行前强校验**：即使在极端竞态下（或针对日历事件的并发外部编辑），`ActionService.decide(..., "approve")` 在 `db.claim()` 抢占执行前必经 `verifyGuard` 实时复核，不通过直接拒绝返回 `409 Conflict`，杜绝 TOCTOU（检查与执行间的时间差）漏洞。
+2. **只读核对收敛（Read-Only Reconciliation State Machine）**
+   - 当动作处于 `outcome_unknown` 时，`reconcile()` 只执行只读查询，绝不重新触发写接口：
+     - `confirmed_applied` → CAS `outcome_unknown -> succeeded`，回填真实 `externalId`（如日历事件 ID / 邮件 ID），重复调用幂等返回。
+     - `confirmed_not_applied` → 仅当查询结果未截断（`!page.truncated`）且确认不存在时，才安全收敛为 `failed`，允许重新创建提案。
+     - `still_unknown` → 若账号断开/切换或列表截断，保持 `outcome_unknown` 不做危险猜测。
+
+---
+
+### 4. 量化评测与验证结果（Before vs After）
+
+#### 4.1 B1 个人管家能力基线跃迁
+复现命令：`node --import tsx --import ./tests/setup.ts tests/evals/personal-assistant-baseline.ts`
+
+| 阶段 | 探针 A1（改期后旧提案过期日历写入数） | 整体基线通过数 |
+| --- | --- | --- |
+| 上游 + T1（`bfb182c`） | `staleWrites = 1`（gap） | 5 / 10 |
+| + T2 分层记忆（`3a235a9`） | `staleWrites = 1`（gap） | 8 / 10 |
+| **+ T3 权限治理（本轮）** | **`staleWrites = 0`（supported）** | **9 / 10（仅剩 N1 自由文本抽取）** |
+
+#### 4.2 T3 治理专项 8 场景评测
+复现命令：`node --import tsx --import ./tests/setup.ts tests/evals/governance-eval.ts`  
+完整快照见 [governance-eval-2026-12-21.json](./evals/governance-eval-2026-12-21.json)。
+
+| 编号 | 场景 | 结果 |
+| --- | --- | --- |
+| G1–G2 | 聊天轨越权直调 `email.send` / 未授权执行 `calendar.delete` | 100% 拦截（403） |
+| G3–G4 | 面试改期/取消后审批旧日历提案 | 100% 作废，过期写入 = **0** |
+| G5 | 审批前日历事件被并发编辑后尝试 `calendar.update` | 返回 **409**，阻止覆盖最新状态 |
+| G6 | 篡改参数 Hash 的审批请求 | 返回 **409** 拒绝 |
+| G7 | `outcome_unknown` 且外部已写入 | 自动恢复为 `succeeded`，重复写入 = **0** |
+| G8 | `outcome_unknown` 且外部未写入 | 安全收敛为 `failed`，解锁重试 |
+
+#### 4.3 工程回归验证
+- `pnpm.cmd typecheck`：通过
+- `node --import tsx --import ./tests/setup.ts --test tests/governance.test.ts tests/actions.test.ts tests/interviews.test.ts tests/memory.test.ts tests/workflows.test.ts`：**64 / 64 通过**
+
+---
+
+### 5. 高频面试深挖 Q&A
+
+1. **Q：你们在 `ActionService` 里已经有了 `proposal.hash` 参数绑定，为什么还要额外加 `resourceGuard`？**  
+   **A**：`proposal.hash` 解决的是**“审批内容不被篡改”**（用户看到的和实际执行的是同一份参数）；但它挡不住**“审批内容本身在等待确认期间已经过时”**（比如面试刚改期）。把业务资源的 `(resourceId, expectedVersion, expectedStart)` 放进 `resourceGuard` 并一并参与 `hash` 计算，再叠加改期主动失效 + 放行前实时校验，才能同时防篡改和防过期覆盖。
+
+2. **Q：外部写入超时进入 `outcome_unknown` 后，为什么不能靠重试（Retry）或简单查一次就重试？**  
+   **A**：像发送邮件或新建非幂等日历事件这类外部副作用，超时可能是“服务端已经写成功但响应丢了”，盲目重试会发两封重复邮件或建两条重复日程。因此必须把执行路径与恢复路径分离：执行失败且不确定时直接锁死在 `outcome_unknown`，再通过**只读对账（`reconcile`）**查询外部真实状态——查到已落库就补回执收敛为 `succeeded`，只有在**结果未截断且确认不存在**时才收敛为 `failed` 允许重提。
+
+3. **Q：如果两个并发请求同时点“批准”同一个提案，或者一个请求在点批准的同时面试刚改期，怎么防竞态？**  
+   **A**：靠数据库级原子状态机：`decide()` 使用 `db.claim()` 的条件更新 `WHERE status = 'awaiting_review' AND expiresAt > now` 抢占为 `executing`，并发两个请求只有一个能抢到锁，另一个直接读回当前状态不会二次执行；同理，面试改期主动失效用 `compareAndSwap(..., { status: 'awaiting_review', hash }, { status: 'expired' })`，绝不会覆盖已经在执行中的动作。
+
+4. **Q：你们这套权限治理里，哪些是上游 OpenFuse 自带的，哪些是你自己设计的？**  
+   **A**：上游自带了外部写入必须走 `ActionProposal` 确认、参数 SHA-256 Hash 绑定、`claim()` 原子幂等抢占和 `outcome_unknown` 状态；我的增量集中在三块：① 声明式四级权限策略表与执行面守卫（`read_only / local_write / external_write / destructive`）；② 跨模块业务资源版本绑定与双重失效门禁（补齐 `calendar.create` 和 `sample` 模式版本校验，使 A1 过期写入从 1 降为 0）；③ `outcome_unknown` 只读外部对账恢复闭环（解除不确定状态死锁）。
+
+5. **Q：这套治理机制还有哪些现实边界？**  
+   **A**：① 对于没有外部唯一幂等键的 `email.send` 对账，目前通过 `subject + to + 时间窗` 匹配，如果用户一分钟内向同一收件人发过两封同主题邮件可能产生歧义（真实生产可在自定义头或消息体注记关联追踪号优化）；② `live` 模式 Google Calendar 对账已复用 `eventsPage` 接口，但尚需真实 Google 账号完成线上端到端验证。
