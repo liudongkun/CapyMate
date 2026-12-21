@@ -73,8 +73,10 @@ function formatLine(item: NormalizedMemory): string {
       `pref:${item.preference.key}=${String(item.preference.value)}${item.preference.unit ? item.preference.unit : ""}`,
     );
   }
+  const isoDate = (item.updatedAt || item.createdAt || "").slice(0, 10);
+  const dateTag = /^\d{4}-\d{2}-\d{2}$/.test(isoDate) ? `[${isoDate}] ` : "";
   const suffix = meta.length ? ` (${meta.join(", ")})` : "";
-  return `- ${item.text}${suffix}`;
+  return `- ${dateTag}${item.text}${suffix}`;
 }
 
 export function projectTaskToMemory(task: AgentTask): NormalizedMemory {

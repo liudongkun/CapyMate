@@ -61,6 +61,7 @@ export function WorkspaceTools() {
     value: {
       section,
       mode: workspace.mode,
+      userTimeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
       preferredLanguage: language === "zh-CN" ? "Simplified Chinese" : "English",
       responsePreference:
         "Use the preferred language for explanations and generated summaries unless the user requests another language. Preserve names, code and quoted source text.",

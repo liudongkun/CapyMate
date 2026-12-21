@@ -11,12 +11,15 @@
 | T3 | 事项版本审批与外部写入恢复 | Antigravity | 完成 | packages/domain/src/governance.ts、apps/server/src/governance/、apps/server/src/actions.ts、workspace.ts、interviews/service.ts、app.ts、tests/governance.test.ts、tests/evals/governance-eval.ts | 权限四级策略、旧审批自动失效与 409 拦截（B1 A1 通过，9/10）、outcome_unknown 只读核对恢复（0 重复写）、治理评测 8/8 通过 |
 | P1 | Proactive Agent Loop 架构改造（双触发感知 + 统一事件 + 记忆裁决） | Antigravity | 完成 | packages/domain/src/proactive.ts、apps/server/src/proactive/、engine/service.ts、app.ts、tests/proactive.test.ts、tests/evals/proactive-loop-eval.ts | 统一邮件/动态/日程事件，支持 Push+租约 Pull 双触发、记忆驱动 4 级分流与冲突检测、100% 经 T3 审批门禁，评测 5/5 召回与 64.3% 降噪 |
 | L2 | 国产大模型接口与国内互联网服务本土化适配 | Antigravity | 完成 | apps/server/src/localization/、packages/integrations/src/china-mail.ts、china-feeds.ts、tanstack-agent.ts、agent.ts、memory/tokens.ts、app.ts、tests/localization.test.ts、tests/evals/localization-eval.ts | 6 家国产模型独立密钥路由、QQ/163(含 RFC 2971 ID)/企业邮 IMAP/SMTP + AES-256-GCM 加密 + T3 审批发信、国内 RSS/Atom + SSRF 防护直连 Proactive Loop，34 项测试与 7/7 评测通过 |
+| C1 | KV-Cache 友好型每轮时间戳与跨天时间感知 | Antigravity | 完成 | apps/server/src/engine/temporal.ts、conversation.ts、model.ts、memory/context-builder.ts、apps/mobile/src/chat.tsx、tests/temporal-kvcache.test.ts、tests/evals/temporal-kvcache-eval.ts | System Prompt 100% 静态化、历史轮次时间戳冻结、最新轮次尾部挂载动态时钟与记忆，10 轮跨天评测后续轮次前缀缓存命中率由 1.5% 提升至 85.5% |
 | T4 | 固定时间的面试事件回放（首版） | Codex | 完成 | tests/interviews.test.ts | 邀请、改期、重复、乱序、多轮与取消及 API/Worker/重启验证；成本、模型抽取正确率等完整评测留待后续 |
 | B1 | 测试当前个人管家能力缺口，确定二开优先级 | Codex | 完成 | tests/evals/、docs/、交接文件 | 10 个独立 sample 探针：5 项符合目标，5 项暴露缺口；未修改生产功能，结论与边界见基线报告 |
 
 T0 完成后推进 T1，从第一条事件序列开始配套 T4。随后完成 T2、T3。T4 的具体文件名由实现者按现有测试结构确定。
 
 ## 已完成
+
+C1 · 2026-12-21，Antigravity 在 `liudongkun/seahare` 完成 KV-Cache 友好型每轮时间戳与跨天时间感知并释放负责人。静态化 System Prompt、持久化冻结每轮 `[Sent: ...]` 时间戳、将动态时钟与带日期记忆后置到最新轮次尾部 `<turn_context>`，并透传客户端 `userTimeZone`。25 项测试通过，10 轮跨天压测后续轮次 KV Cache 前缀命中率从 1.5% 升至 85.5%（估算 DeepSeek 输入成本降 72.6%）。复盘见 `docs/INTERVIEW_PREP_LOG.zh-CN.md`。
 
 L2 · 2026-12-21，Antigravity 在 `liudongkun/seahare` 完成国产大模型接口与国内互联网服务本土化适配并释放负责人。新增 6 家国产模型网关独立路由、原生 IMAP/SMTP 国内邮箱客户端（含 163 RFC 2971 ID 握手、UTF-8/GBK 解码与 AES-256-GCM 凭据加密）及国内 RSS/Atom 源（含 SSRF 防护），全链路接入 Proactive Loop 与 T3 审批门禁。34 项回归测试与 7/7 评测通过。复盘见 `docs/INTERVIEW_PREP_LOG.zh-CN.md`。
 

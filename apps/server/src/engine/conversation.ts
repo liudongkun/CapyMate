@@ -21,6 +21,7 @@ import { searchDescription, searchInputSchema, searchInstructions } from "../sea
 import { spaceTools } from "../spaces/tools.ts";
 import type { AgentService } from "./service.ts";
 import { tanstackAgent } from "./tanstack-agent.ts";
+import { extractUserTimeZone, prepareKvCacheFriendlyMessages } from "./temporal.ts";
 
 function clipCalendarText(text: string, limit: number) {
   const clipped = text.slice(0, limit);
@@ -470,15 +471,37 @@ export class ConversationAgent extends AbstractAgent {
         let subscription: { unsubscribe(): void } | undefined;
         void (async () => {
           try {
-            const memoryContext = await this.service.memory.buildContext(this.owner, {
-              query: latestText,
-              maxTokens: 800,
-              touchAccessed: true,
-            });
+            const now = Date.now();
+            const [memoryContext, savedTurnDoc] = await Promise.all([
+              this.service.memory.buildContext(this.owner, {
+                query: latestText,
+                maxTokens: 800,
+                touchAccessed: true,
+                now,
+              }),
+              this.service.db.get<{ id: string; timestamps: Record<string, number> }>(
+                this.owner,
+                "thread-turn-timestamps",
+                input.threadId,
+              ),
+            ]);
             if (cancelled) return;
-            const prompt = memoryContext.promptBlock
-              ? `${basePrompt}\n\n${memoryContext.promptBlock}`
-              : basePrompt;
+            const timeZone = extractUserTimeZone(input.context);
+            const prepared = prepareKvCacheFriendlyMessages(input.messages, {
+              timeZone,
+              savedTimestamps: savedTurnDoc?.timestamps ?? {},
+              memoryPromptBlock: memoryContext.promptBlock,
+              now,
+            });
+            if (prepared.changedTimestamps) {
+              await this.service.db.put(this.owner, "thread-turn-timestamps", {
+                id: input.threadId,
+                timestamps: prepared.updatedTimestamps,
+              });
+            }
+            if (cancelled) return;
+            // System prompt stays 100% static across turns so LLM prefix KV Cache stays hot.
+            // Per-turn timestamps and recalled memories are attached only via prepared.messages.
             agent = tanstackAgent({
               model: this.config.model ?? "openai/unconfigured",
               // Desktop work takes one step per click or key, each checked on a screenshot.
@@ -486,10 +509,14 @@ export class ConversationAgent extends AbstractAgent {
               stepLimitNote:
                 "I reached my step limit for this reply before finishing. Say “continue” and I’ll pick up where I left off.",
               tools,
-              prompt,
+              prompt: basePrompt,
             });
             subscription = agent
-              .run({ ...input, tools: input.tools.filter((t) => t.name === "open_workspace") })
+              .run({
+                ...input,
+                messages: prepared.messages,
+                tools: input.tools.filter((t) => t.name === "open_workspace"),
+              })
               .subscribe(subscriber);
           } catch (error) {
             if (cancelled) return;

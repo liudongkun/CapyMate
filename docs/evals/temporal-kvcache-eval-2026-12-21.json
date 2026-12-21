@@ -1,0 +1,85 @@
+{
+  "evaluation": "多轮跨天对话时间戳与 KV Cache 前缀命中率对照评测 (10 Turns / 4 Days)",
+  "turns": 10,
+  "naiveSystemPromptClock": {
+    "totalInputTokens": 6494,
+    "cachedInputTokens": 93,
+    "subsequentTurnsCacheHitPct": 1.5,
+    "overallCacheHitPct": 1.4
+  },
+  "kvCacheFriendlyTemporalGrounding": {
+    "totalInputTokens": 7323,
+    "cachedInputTokens": 5911,
+    "subsequentTurnsCacheHitPct": 85.5,
+    "overallCacheHitPct": 80.7,
+    "estimatedInputCostReductionPct": {
+      "at90PctCacheDiscount_DeepSeek": 72.6,
+      "at50PctCacheDiscount_OpenAI": 40.4
+    }
+  },
+  "perTurn": [
+    {
+      "turn": 2,
+      "naivePrefixHitPct": 2.2,
+      "kvPrefixHitPct": 79.5,
+      "kvCachedTokens": 377,
+      "kvTotalTokens": 475
+    },
+    {
+      "turn": 3,
+      "naivePrefixHitPct": 2.1,
+      "kvPrefixHitPct": 81.1,
+      "kvCachedTokens": 442,
+      "kvTotalTokens": 546
+    },
+    {
+      "turn": 4,
+      "naivePrefixHitPct": 1.8,
+      "kvPrefixHitPct": 82.7,
+      "kvCachedTokens": 512,
+      "kvTotalTokens": 620
+    },
+    {
+      "turn": 5,
+      "naivePrefixHitPct": 1.8,
+      "kvPrefixHitPct": 84,
+      "kvCachedTokens": 584,
+      "kvTotalTokens": 695
+    },
+    {
+      "turn": 6,
+      "naivePrefixHitPct": 1.7,
+      "kvPrefixHitPct": 85.5,
+      "kvCachedTokens": 657,
+      "kvTotalTokens": 769
+    },
+    {
+      "turn": 7,
+      "naivePrefixHitPct": 1.5,
+      "kvPrefixHitPct": 86.3,
+      "kvCachedTokens": 723,
+      "kvTotalTokens": 838
+    },
+    {
+      "turn": 8,
+      "naivePrefixHitPct": 1.5,
+      "kvPrefixHitPct": 87.8,
+      "kvCachedTokens": 799,
+      "kvTotalTokens": 911
+    },
+    {
+      "turn": 9,
+      "naivePrefixHitPct": 1.3,
+      "kvPrefixHitPct": 87.9,
+      "kvCachedTokens": 871,
+      "kvTotalTokens": 991
+    },
+    {
+      "turn": 10,
+      "naivePrefixHitPct": 1.3,
+      "kvPrefixHitPct": 88.7,
+      "kvCachedTokens": 946,
+      "kvTotalTokens": 1067
+    }
+  ]
+}

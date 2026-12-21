@@ -2,6 +2,17 @@
 
 最近核对日期为 2026-12-21，核对者 Antigravity。本文件用于多 Agent 与用户轮流接手，每完成一个可验证步骤后更新。
 
+## 最新交接：C1 KV-Cache 友好型每轮时间戳与时间感知（Temporal Grounding）
+
+- 基于 `liudongkun/seahare` 的 `ff98eff`（L2）补齐聊天与后台任务的多轮时间感知，并针对大模型 Prefix KV Cache（Prompt Caching）做专项布局优化。
+- 新增 `apps/server/src/engine/temporal.ts`：实现 IANA 时区与夏令时偏移格式化（`formatTurnTimestamp`）、从客户端上下文提取静态 `userTimeZone`、冻结每轮用户消息不可变 `[Sent: ...]` 时间戳并仅在最新轮次尾部挂载 `<turn_context data_only="true">`（当前时钟 + 预算化动态记忆），以及前缀缓存重合度度量 `measurePrefixCacheRatio`。
+- 接入 `apps/server/src/engine/conversation.ts`（`basePrompt` 100% 静态化 + `thread-turn-timestamps` 持久化冻结时间戳）、`apps/server/src/engine/model.ts`（单次任务固定 `[Task run time: ...]`）、`apps/server/src/memory/context-builder.ts`（每条记忆追加 `[YYYY-MM-DD]` 日期标签）与 `apps/mobile/src/chat.tsx`（透传静态 `userTimeZone`）。
+- 验证与评测证据：
+  - TypeScript 静态检查与改动源码 Biome 检查通过。
+  - `tests/temporal-kvcache.test.ts` + `memory` / `conversation-sdk` / `model-worker` 共 **25 / 25 通过**（实测跨天两轮请求 `instructions` 与 `tools` 100% 字节级一致、规范化前缀重合度 >90%）。
+  - 10 轮跨 4 天对照评测 `tests/evals/temporal-kvcache-eval.ts`（快照见 `docs/evals/temporal-kvcache-eval-2026-12-21.json`）：后续轮次 KV Cache 前缀命中率从 Naive **1.5% → 85.5%**（Turn 10 达 **88.7%**，全 10 轮 **80.7%**），按 DeepSeek 90% 缓存折扣估算输入成本直降 **72.6%**。
+- 面试复盘手册已追加「记录 05 · KV-Cache 友好型时间戳设计」：`docs/INTERVIEW_PREP_LOG.zh-CN.md`。本轮收工后释放负责人。
+
 ## 最新交接：L2 国产大模型网关与国内互联网服务本土化适配
 
 - 基于 `liudongkun/seahare` 的 `eac4418`（P1）完成国产大模型与国内互联网服务本土化适配，全部改动留待确认提交。

@@ -58,3 +58,7 @@
 ## D013 · 2026-12-21 · 零重依赖适配国产大模型网关、国内 IMAP/SMTP 邮箱与 RSS/Atom 资讯源
 
 通过声明式国产模型注册表（DeepSeek / 通义千问 / 豆包 / 智谱 / Kimi / 硅基流动）与 `createOpenaiChatCompletions` 显式传参，实现各厂商 API Key 与 `baseURL` 独立隔离（不再强制要求 `OPENAI_API_KEY`），并支持可选国产 Embedding 自动解析。国内邮箱采用原生 Node TLS/TCP 实现轻量 RFC 3501 IMAP（内置网易 163/126 强制 RFC 2971 `ID` 握手与 UTF-8/GBK MIME 解码）和 RFC 5321 SMTP，授权码复用 `vault.ts` AES-256-GCM 加密存储，收信接入 Proactive Loop、发信强制走 T3 `ActionService` 人工审批门禁。国内自媒体资讯通过标准 RSS 2.0 / Atom 1.0 适配器接入并强制校验 SSRF 私有网段与云元数据拦截，保持合规且无第三方重依赖。
+
+## D014 · 2026-12-21 · 采用 Prefix-Stable 布局实现每轮时间感知并保护 KV Cache
+
+为解决多轮跨天对话缺乏时间锚点、同时避免每轮变动时钟和动态召回记忆击穿 LLM 前缀缓存（Prompt Caching），将 `ConversationAgent` 的 `basePrompt` 严格保持 100% 静态（仅包含角色、安全规则、工具定义与客户端透传的静态 `userTimeZone`）；为每条用户消息按 `threadId + messageId` 持久化冻结不可变 `[Sent: ...]` 本地时间戳；仅在最新一条用户消息尾部挂载 `<turn_context data_only="true">` 注入当前本地时间与带 `[YYYY-MM-DD]` 日期标签的预算化记忆。10 轮跨 4 天离线评测将后续轮次前缀缓存命中率从 1.5% 提升至 85.5%。
