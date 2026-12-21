@@ -8,6 +8,7 @@ import {
   memoryLayerSchema,
 } from "../../../../packages/domain/src/agent.ts";
 import { AppError } from "../errors.ts";
+import { getCompactionAnchor, readOffloadedToolOutput } from "./compaction.ts";
 import type { AgentService } from "./service.ts";
 
 const text = z.string().trim().min(1).max(4000);
@@ -136,6 +137,15 @@ export function agentRoutes(service: AgentService): Hono<{ Variables: { owner: s
   app.post("/memories/:id/forget", async (c) => {
     await service.memory.forget(c.get("owner"), c.req.param("id"));
     return c.json({ ok: true });
+  });
+  app.get("/conversations/:threadId/compaction", async (c) => {
+    const anchor = await getCompactionAnchor(service.db, c.get("owner"), c.req.param("threadId"));
+    return c.json({ anchor });
+  });
+  app.get("/tool-offloads/:ref", async (c) => {
+    const saved = await readOffloadedToolOutput(service.db, c.get("owner"), c.req.param("ref"));
+    if (!saved) throw new AppError("Offloaded tool output not found", 404);
+    return c.json(saved);
   });
   app.post("/identity", async (c) => {
     const body = z

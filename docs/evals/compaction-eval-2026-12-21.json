@@ -1,0 +1,32 @@
+{
+  "evaluation": "C2 长程对话压缩、旧工具卸载、Pre-Compaction Flush 与隐式记忆门控离线评测",
+  "threadTurns": 24,
+  "totalMessages": 52,
+  "compaction": {
+    "rawTokensBefore": 16801,
+    "compactedTokensAfter": 966,
+    "tokensSavedPct": 94.3,
+    "toolOutputsCleared": 4,
+    "toolTokensSaved": 14956,
+    "messagesCompacted": 46,
+    "flushedMemoryCount": 4
+  },
+  "earlyFactRetentionAfterCompaction": {
+    "naiveSlidingWindowRetention": "0/4 (0%)",
+    "preCompactionFlushRetention": "4/4 (100%)",
+    "checks": {
+      "globalReminderLead120": true,
+      "entityExceptionLead30": true,
+      "noMorningMeeting10": true,
+      "conciseTone": true
+    }
+  },
+  "postCompactionAnchorReuse": {
+    "turn25Method": "cached_anchor",
+    "prefixCacheOverlapPct": 100
+  },
+  "implicitCueGateAccuracy": {
+    "correct": "10/10",
+    "accuracyPct": 100
+  }
+}

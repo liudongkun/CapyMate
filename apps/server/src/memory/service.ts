@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import type { Message } from "@ag-ui/core";
 import type { AgentTask } from "../../../../packages/domain/src/agent.ts";
 import {
   type AgentMemory,
@@ -15,6 +16,7 @@ import type { Store } from "../db.ts";
 import { AppError } from "../errors.ts";
 import { buildMemoryContext, projectTaskToMemory } from "./context-builder.ts";
 import { type CompleteJsonFn, extractMemories, normalizeMemoryRecord } from "./extractor.ts";
+import { hasImplicitMemoryCue, stripTurnDecorations } from "./implicit.ts";
 import { reconcileMemory, resolveEffectivePreference } from "./reconciler.ts";
 import { type EmbeddingConfig, embeddingConfigFromEnv, fetchEmbedding } from "./tokens.ts";
 
@@ -161,6 +163,70 @@ export class MemoryService {
 
   async forget(owner: string, id: string): Promise<void> {
     if (!(await this.db.take(owner, "memories", id))) throw new AppError("Memory not found", 404);
+  }
+
+  /**
+   * Automatic post-turn implicit memory extraction (Mem0 / ChatGPT Memory pattern).
+   * Gated by `hasImplicitMemoryCue` and deduplicated by `turnKey` so greetings,
+   * pure queries, and replayed turns never waste tokens or pollute memory.
+   */
+  async extractImplicitFromTurn(
+    owner: string,
+    rawUserText: string,
+    options: { turnKey?: string; source?: string; now?: number; useModel?: boolean } = {},
+  ): Promise<{ extracted: boolean; memoryIds: string[] }> {
+    const cleaned = stripTurnDecorations(rawUserText);
+    if (!hasImplicitMemoryCue(cleaned)) {
+      return { extracted: false, memoryIds: [] };
+    }
+    const receiptId = options.turnKey ? hash(`implicit-turn:${options.turnKey}`) : undefined;
+    if (receiptId) {
+      const seen = await this.db.get<{ id: string; memoryIds: string[] }>(
+        owner,
+        "memory-turn-extractions",
+        receiptId,
+      );
+      if (seen) return { extracted: false, memoryIds: seen.memoryIds };
+    }
+
+    const result = await this.remember(
+      owner,
+      { text: cleaned, source: options.source ?? "Inferred from conversation" },
+      { now: options.now, useModel: options.useModel },
+    );
+    const memoryIds = result.memories.map((m) => m.id);
+    if (receiptId) {
+      await this.db.insertIfAbsent(owner, "memory-turn-extractions", {
+        id: receiptId,
+        memoryIds,
+        createdAt: new Date(options.now ?? Date.now()).toISOString(),
+      });
+    }
+    return { extracted: memoryIds.length > 0, memoryIds };
+  }
+
+  /**
+   * Pre-Compaction Memory Flush Hook (OpenClaw / Claude Code pattern):
+   * Mines durable preferences, constraints, and entity exceptions out of turns
+   * about to be compressed into a rolling summary so critical facts are never lost.
+   */
+  async flushBeforeCompaction(
+    owner: string,
+    messages: readonly Message[],
+    options: { threadId: string; now?: number; useModel?: boolean },
+  ): Promise<string[]> {
+    const flushedIds: string[] = [];
+    for (const msg of messages) {
+      if (msg.role !== "user" || typeof msg.content !== "string") continue;
+      const res = await this.extractImplicitFromTurn(owner, msg.content, {
+        turnKey: `precompact:${options.threadId}:${msg.id}`,
+        source: "Pre-compaction memory flush",
+        now: options.now,
+        useModel: options.useModel,
+      });
+      flushedIds.push(...res.memoryIds);
+    }
+    return [...new Set(flushedIds)];
   }
 
   /**
