@@ -212,3 +212,17 @@ export interface ExecutionBackend {
 }
 
 export type { ComputerCommand, ComputerDirectory, ComputerSnapshot } from "./computer.ts";
+export type {
+  AgentMemory,
+  ContextBuildTrace,
+  CreateMemoryInput,
+  MemoryContextBundle,
+  MemoryEntityRef,
+  MemoryLayer,
+  MemoryPreference,
+  MemoryScope,
+  MemoryStatus,
+  NormalizedMemory,
+  ResolvedPreference,
+  ScoredMemory,
+} from "./memory.ts";

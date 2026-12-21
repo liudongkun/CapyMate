@@ -89,7 +89,21 @@ function sameArrangement(item: InterviewItem, event: InterviewEvent) {
   );
 }
 
-function applyEvent(book: InterviewBook, event: InterviewEvent, receivedAt: string) {
+export type ReminderLeadResolver = (item: InterviewItem) => number;
+const defaultReminderLeadMinutes = 24 * 60;
+
+function reminderAt(start: string, leadMinutes: number) {
+  const safeLead =
+    Number.isFinite(leadMinutes) && leadMinutes > 0 ? leadMinutes : defaultReminderLeadMinutes;
+  return new Date(Date.parse(start) - safeLead * 60000).toISOString();
+}
+
+function applyEvent(
+  book: InterviewBook,
+  event: InterviewEvent,
+  receivedAt: string,
+  resolveLeadMinutes?: ReminderLeadResolver,
+) {
   const id = interviewId(event);
   let item = book.items.find((value) => value.id === id);
   const history: InterviewHistory = {
@@ -165,7 +179,7 @@ function applyEvent(book: InterviewBook, event: InterviewEvent, receivedAt: stri
     item.status === "scheduled" && item.start
       ? {
           key: interviewHash(`${id}:${event.mail.id}`),
-          at: new Date(Date.parse(item.start) - 24 * 3600000).toISOString(),
+          at: reminderAt(item.start, resolveLeadMinutes?.(item) ?? defaultReminderLeadMinutes),
           status: "pending",
         }
       : null;
@@ -177,6 +191,7 @@ export function applyInterviewMails(
   previous: InterviewBook,
   mails: Mail[],
   now: number,
+  resolveLeadMinutes?: ReminderLeadResolver,
 ): InterviewBook {
   const book = structuredClone(previous);
   const receivedAt = new Date(now).toISOString();
@@ -206,7 +221,7 @@ export function applyInterviewMails(
       );
     book.receipts.push({ id: mail.id, fingerprint });
     try {
-      applyEvent(book, parseInterviewMail(mail), receivedAt);
+      applyEvent(book, parseInterviewMail(mail), receivedAt, resolveLeadMinutes);
     } catch (error) {
       book.issues.push({
         id: mail.id,
@@ -217,6 +232,16 @@ export function applyInterviewMails(
     }
   }
   for (const item of book.items) {
+    if (resolveLeadMinutes && item.status === "scheduled" && item.start && item.reminder) {
+      const targetAt = reminderAt(item.start, resolveLeadMinutes(item));
+      if (targetAt !== item.reminder.at) {
+        item.reminder = {
+          ...item.reminder,
+          at: targetAt,
+          status: "pending",
+        };
+      }
+    }
     if (!item.reminder || Date.parse(item.reminder.at) > now) continue;
     item.reminder.status = Date.parse(item.start ?? "") > now ? "due" : "missed";
   }

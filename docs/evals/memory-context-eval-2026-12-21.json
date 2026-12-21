@@ -1,0 +1,129 @@
+{
+  "evaluation": "Memory & Context Engineering 离线留出集与上下文预算对照评测",
+  "clock": "2026-12-21T08:00:00.000Z",
+  "holdoutPreferences": {
+    "total": 8,
+    "naiveCorrect": 0,
+    "layeredCorrect": 8,
+    "naiveAccuracy": 0,
+    "layeredAccuracy": 100,
+    "details": [
+      {
+        "id": "H1",
+        "description": "英文长期默认偏好 (3 hours before)",
+        "expected": 180,
+        "naive": 1440,
+        "layered": 180,
+        "pass": true
+      },
+      {
+        "id": "H2",
+        "description": "中文半小时单次例外 + 长期默认并存",
+        "expected": 30,
+        "naive": 1440,
+        "layered": 30,
+        "pass": true
+      },
+      {
+        "id": "H3",
+        "description": "同公司另一场面试不受一面例外影响，回退到最新长期默认",
+        "expected": 240,
+        "naive": 1440,
+        "layered": 240,
+        "pass": true
+      },
+      {
+        "id": "H4",
+        "description": "长期默认连续冲突更新 (1天 -> 4小时 -> 1.5小时)",
+        "expected": 90,
+        "naive": 1440,
+        "layered": 90,
+        "pass": true
+      },
+      {
+        "id": "H5",
+        "description": "长期默认更新后，已有的单次实体例外仍然保留",
+        "expected": 45,
+        "naive": 1440,
+        "layered": 45,
+        "pass": true
+      },
+      {
+        "id": "H6",
+        "description": "同一实体例外本身被二次修改 (2小时 -> 30分钟)",
+        "expected": 30,
+        "naive": 1440,
+        "layered": 30,
+        "pass": true
+      },
+      {
+        "id": "H7",
+        "description": "无编号时按公司+轮次匹配单次例外",
+        "expected": 90,
+        "naive": 1440,
+        "layered": 90,
+        "pass": true
+      },
+      {
+        "id": "H8",
+        "description": "复合句中例外与默认并述时仅应用例外值于目标实体",
+        "expected": 60,
+        "naive": 1440,
+        "layered": 60,
+        "pass": true
+      }
+    ]
+  },
+  "contextEngineering": {
+    "totalMemoriesInStore": 50,
+    "supersededInStore": 5,
+    "naiveDumpTokens": 2298,
+    "avgBudgetedTokens": 285,
+    "avgTokenReductionPct": 87.6,
+    "naiveStaleLeakedPerQuery": 5,
+    "layeredStaleLeakedTotal": 0,
+    "targetRecallRate": 100,
+    "queries": [
+      {
+        "id": "Q1",
+        "naiveTokens": 2298,
+        "budgetedTokens": 320,
+        "tokenSavedPct": 86.1,
+        "targetRecall": "3/3",
+        "staleLeaked": 0,
+        "includedCount": 9,
+        "droppedCount": 36
+      },
+      {
+        "id": "Q2",
+        "naiveTokens": 2298,
+        "budgetedTokens": 280,
+        "tokenSavedPct": 87.8,
+        "targetRecall": "2/2",
+        "staleLeaked": 0,
+        "includedCount": 8,
+        "droppedCount": 37
+      },
+      {
+        "id": "Q3",
+        "naiveTokens": 2298,
+        "budgetedTokens": 240,
+        "tokenSavedPct": 89.6,
+        "targetRecall": "1/1",
+        "staleLeaked": 0,
+        "includedCount": 7,
+        "droppedCount": 38
+      },
+      {
+        "id": "Q4",
+        "naiveTokens": 2298,
+        "budgetedTokens": 300,
+        "tokenSavedPct": 86.9,
+        "targetRecall": "2/2",
+        "staleLeaked": 0,
+        "includedCount": 9,
+        "droppedCount": 36
+      }
+    ]
+  }
+}

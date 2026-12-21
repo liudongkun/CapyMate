@@ -1,6 +1,24 @@
 # 当前状态与交接
 
-最近核对日期为 2026-12-09，核对者 Codex。本文件用于 Codex 与 DSH 轮流接手，每完成一个可验证步骤后更新。
+最近核对日期为 2026-12-21，核对者 Antigravity。本文件用于多 Agent 与用户轮流接手，每完成一个可验证步骤后更新。
+
+## 最新交接：T2 Memory & Context Engineering（分层记忆与预算化上下文）
+
+- 工作区 `C:\Users\DELL\orca\workspaces\openfuse\seahare` 分支 `liudongkun/seahare` 已通过 `git merge --ff-only feat/creative-spaces` 对齐至 `bfb182c`，并在其上完成 T2（分层记忆、冲突更新、混合语义召回、时间衰减与 Token 预算上下文构建），全部改动留待用户确认是否提交。
+- 新增 `packages/domain/src/memory.ts`（向后兼容扩展 `AgentMemory`，支持 `profile / episodic / task_state` 三层、`global / entity / session / task` 作用域、`active / superseded / archived` 状态与溯源演进链）。
+- 新增 `apps/server/src/memory/`（`tokens.ts`、`extractor.ts`、`reconciler.ts`、`context-builder.ts`、`service.ts`）：LLM 结构化提取 + 确定性双语规则兜底、同作用域冲突演进与跨作用域例外并存、混合语义召回（OpenAI 兼容 Embedding + 双语词法/同义词）、分层指数衰减、两阶段硬上限 Token 预算构建器及 `ContextBuildTrace`。
+- 业务接入：
+  - `apps/server/src/interviews/events.ts` & `service.ts`：接入 `resolveEffectivePreference` 动态计算面试提醒提前量，改期保留实体例外，同公司新轮次自动回退全局默认。
+  - `apps/server/src/engine/conversation.ts`：每轮对话按 800 Token 预算动态注入分层记忆上下文，升级 `remember_fact` 并新增只读 `recall_memory` 工具。
+  - `apps/server/src/engine/model.ts`：以 1200 Token 预算化分层上下文替代原全量 `db.list("memories")` 注入，同时保持 `feedResearch` 隐私隔离。
+  - `apps/server/src/engine/routes.ts`：新增 `GET /api/agent/memories` 与 `GET /api/agent/memories/context` 观测接口，原增改删接口保持完全兼容。
+- 验证与评测证据：
+  - `pnpm.cmd typecheck` 通过。
+  - `node --import tsx --import ./tests/setup.ts --test tests/memory.test.ts tests/interviews.test.ts tests/agent-api.test.ts tests/conversation-sdk.test.ts tests/model-worker.test.ts`：**60 项全部通过**。
+  - B1 能力基线 `tests/evals/personal-assistant-baseline.ts`：**5/10 → 8/10**（M1/M2/M3/M4 全部转为 `supported`，仅剩 N1 与 A1）。
+  - 留出集对照评测 `tests/evals/memory-context-eval.ts`（快照见 `docs/evals/memory-context-eval-2026-12-21.json`）：8 项未见留出偏好准确率 **0% → 100%**；50 条记忆库 4 组查询 Prompt Token 从 **2,298 → 285（下降 87.6%）**，过期冲突记忆泄露 **5 → 0**，目标召回率 **100%**。
+- 面试复盘文档已建立并归档：`docs/INTERVIEW_PREP_LOG.zh-CN.md`（记录 01）。
+- 边界与下一步：尚未执行真实在线 Embedding API / 在线 LLM 对话实测；建议下一步推进 **T3（权限治理增量：事项版本审批防旧提案写入 + 外部写入回执核对恢复 + 工具读写分级）** 或 **Proactive Agent 统一事件层（含 N1 自然语言邮件候选抽取与确认）**。本轮收工后释放负责人。
 
 ## 最新交接：F1 兴趣动态
 

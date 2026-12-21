@@ -1,7 +1,9 @@
 import type { Mail } from "../../../../packages/domain/src/index.ts";
-import type { InterviewBook } from "../../../../packages/domain/src/interviews.ts";
+import type { InterviewBook, InterviewItem } from "../../../../packages/domain/src/interviews.ts";
+import type { AgentMemory } from "../../../../packages/domain/src/memory.ts";
 import type { Store } from "../db.ts";
 import { AppError } from "../errors.ts";
+import { resolveEffectivePreference } from "../memory/reconciler.ts";
 import type { WorkspaceService } from "../workspace.ts";
 import { applyInterviewMails, interviewHash } from "./events.ts";
 
@@ -79,7 +81,23 @@ export class InterviewService {
       const previous = await this.db.get<InterviewBook>(owner, "interview-books", empty.id);
       if (!previous)
         throw new AppError("Interview state is unavailable. Refresh and try again.", 409);
-      const next = applyInterviewMails(previous, mails, now);
+      const memories = await this.db.list<AgentMemory>(owner, "memories");
+      const resolveLeadMinutes = (item: InterviewItem) => {
+        const resolved = resolveEffectivePreference(
+          memories,
+          "interview.reminder_lead_minutes",
+          {
+            kind: "interview",
+            id: item.id,
+            reference: item.reference,
+            company: item.company,
+            round: item.round,
+          },
+          now,
+        );
+        return typeof resolved?.value === "number" && resolved.value > 0 ? resolved.value : 24 * 60;
+      };
+      const next = applyInterviewMails(previous, mails, now, resolveLeadMinutes);
       const saved = await this.db.compareAndSwap<InterviewBook>(
         owner,
         "interview-books",

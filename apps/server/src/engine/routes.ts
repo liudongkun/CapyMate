@@ -1,17 +1,17 @@
-import { randomUUID } from "node:crypto";
 import { Hono } from "hono";
 import { z } from "zod";
-import type {
-  AgentIdentity,
-  AgentMemory,
-  AgentNotification,
+import {
+  type AgentIdentity,
+  type AgentNotification,
+  createMemoryInputSchema,
+  createTaskSchema,
+  memoryLayerSchema,
 } from "../../../../packages/domain/src/agent.ts";
-import { createTaskSchema } from "../../../../packages/domain/src/agent.ts";
 import { AppError } from "../errors.ts";
 import type { AgentService } from "./service.ts";
 
 const text = z.string().trim().min(1).max(4000);
-const memorySchema = z.object({ text, source: z.string().trim().min(1).max(200).optional() });
+const memoryUpdateSchema = z.object({ text, source: z.string().trim().min(1).max(200).optional() });
 const goalPatchSchema = z.object({
   status: z.enum(["active", "paused", "completed"]).optional(),
   milestones: z
@@ -96,31 +96,45 @@ export function agentRoutes(service: AgentService): Hono<{ Variables: { owner: s
       await service.decideIdea(c.get("owner"), c.req.param("id"), body.action, body.prompt),
     );
   });
+  app.get("/memories", async (c) => {
+    const query = z
+      .object({
+        layer: memoryLayerSchema.optional(),
+        includeSuperseded: z.enum(["true", "false"]).optional(),
+      })
+      .parse(c.req.query());
+    return c.json(
+      await service.memory.list(c.get("owner"), {
+        layer: query.layer,
+        includeSuperseded: query.includeSuperseded === "true",
+      }),
+    );
+  });
+  app.get("/memories/context", async (c) => {
+    const query = z
+      .object({
+        q: z.string().max(4000).default(""),
+        maxTokens: z.coerce.number().int().min(64).max(8000).default(800),
+      })
+      .parse(c.req.query());
+    return c.json(
+      await service.memory.buildContext(c.get("owner"), {
+        query: query.q,
+        maxTokens: query.maxTokens,
+      }),
+    );
+  });
   app.post("/memories", async (c) => {
-    const body = memorySchema.parse(await c.req.json());
-    const memory: AgentMemory = {
-      id: randomUUID(),
-      text: body.text,
-      source: body.source ?? "You",
-      createdAt: new Date().toISOString(),
-    };
-    return c.json(await service.db.put(c.get("owner"), "memories", memory), 201);
+    const body = createMemoryInputSchema.parse(await c.req.json());
+    const result = await service.memory.remember(c.get("owner"), body);
+    return c.json(result.memory, 201);
   });
   app.post("/memories/:id", async (c) => {
-    const body = memorySchema.parse(await c.req.json());
-    const memory = await service.db.compareAndSwap<AgentMemory>(
-      c.get("owner"),
-      "memories",
-      c.req.param("id"),
-      {},
-      body,
-    );
-    if (!memory) throw new AppError("Memory not found", 404);
-    return c.json(memory);
+    const body = memoryUpdateSchema.parse(await c.req.json());
+    return c.json(await service.memory.update(c.get("owner"), c.req.param("id"), body));
   });
   app.post("/memories/:id/forget", async (c) => {
-    if (!(await service.db.take(c.get("owner"), "memories", c.req.param("id"))))
-      throw new AppError("Memory not found", 404);
+    await service.memory.forget(c.get("owner"), c.req.param("id"));
     return c.json({ ok: true });
   });
   app.post("/identity", async (c) => {

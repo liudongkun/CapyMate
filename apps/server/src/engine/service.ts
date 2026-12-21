@@ -3,7 +3,6 @@ import { z } from "zod";
 import {
   type AgentArtifact,
   type AgentIdentity,
-  type AgentMemory,
   type AgentNotification,
   type AgentTask,
   type AgentWorkspace,
@@ -33,6 +32,7 @@ import { FeedService } from "../feed/service.ts";
 import type { Files } from "../files.ts";
 import { InterviewService } from "../interviews/service.ts";
 import { backgroundFailure } from "../log.ts";
+import { MemoryService } from "../memory/service.ts";
 import { SearchService } from "../search.ts";
 import { SpacesService } from "../spaces/service.ts";
 import type { WorkspaceService } from "../workspace.ts";
@@ -55,6 +55,7 @@ const terminal = new Set(["succeeded", "failed", "cancelled"]);
 export class AgentService {
   readonly worker: TaskWorker;
   readonly search: SearchService;
+  readonly memory: MemoryService;
   readonly interviews: InterviewService;
   readonly spaces: SpacesService;
   readonly feed: FeedService;
@@ -70,6 +71,7 @@ export class AgentService {
     readonly computer: ComputerService = new ComputerService(db, config),
   ) {
     this.search = new SearchService(db);
+    this.memory = new MemoryService(db, config);
     this.interviews = new InterviewService(db, workspace);
     this.spaces = new SpacesService(db);
     this.feed = new FeedService(this);
@@ -173,7 +175,7 @@ export class AgentService {
         this.db.list<Goal>(owner, "goals"),
         this.db.list<Monitor>(owner, "monitors"),
         this.db.list<Idea>(owner, "ideas"),
-        this.db.list<AgentMemory>(owner, "memories"),
+        this.memory.list(owner),
         this.db.list<AgentArtifact>(owner, "agent-artifacts"),
         this.db.list<AgentNotification>(owner, "notifications"),
         this.db.get<AgentIdentity>(owner, "agent-settings", "identity"),

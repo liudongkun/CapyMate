@@ -1,4 +1,28 @@
 import { z } from "zod";
+import type { AgentMemory } from "./memory.ts";
+
+export type {
+  AgentMemory,
+  ContextBuildTrace,
+  CreateMemoryInput,
+  MemoryContextBundle,
+  MemoryEntityRef,
+  MemoryLayer,
+  MemoryPreference,
+  MemoryScope,
+  MemoryStatus,
+  NormalizedMemory,
+  ResolvedPreference,
+  ScoredMemory,
+} from "./memory.ts";
+export {
+  createMemoryInputSchema,
+  memoryEntityRefSchema,
+  memoryLayerSchema,
+  memoryPreferenceSchema,
+  memoryScopeSchema,
+  memoryStatusSchema,
+} from "./memory.ts";
 
 export type TaskStatus =
   | "queued"
@@ -90,12 +114,6 @@ export interface Idea {
   input: Record<string, unknown>;
   status: "new" | "dismissed" | "accepted";
   taskId?: string;
-  createdAt: string;
-}
-export interface AgentMemory {
-  id: string;
-  text: string;
-  source: string;
   createdAt: string;
 }
 export interface AgentArtifact {

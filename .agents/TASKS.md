@@ -7,7 +7,7 @@
 | T0 | 原版 Web 验收 | 用户手动验收，Codex 记录 | 完成 | 本地 .env、服务进程、.agents/STATE.md | 用户已确认聊天成功，Finance 样例完成并刷新可查 |
 | L1 | 全应用中文与英文界面及 Language 设置 | Codex | 完成 | apps/mobile/、浏览器控制台语言参数、相关测试及交接文件 | Web 实测中英切换与刷新保留，38 项前端测试、类型检查、改动源码检查及 Web 导出通过，原生实机待验证 |
 | T1 | 跨邮件关联同一场面试，处理改期和取消 | Codex | 完成 | packages/domain/、apps/server/src/interviews/、现有任务入口、apps/mobile/、tests/interviews.test.ts | 同公司两场面试仅更新正确的一场，重复和乱序通知有正确结果，旧提醒失效 |
-| T2 | 偏好范围与有效上下文 | 待认领 | 待认领 | 记忆数据结构、engine/model.ts、engine/conversation.ts、相关 tests | 这次与以后产生不同结果，改期保留当次例外，留出集比较正确率及 token |
+| T2 | 偏好范围与有效上下文 | Antigravity | 完成 | packages/domain/src/memory.ts、apps/server/src/memory/、engine/model.ts、engine/conversation.ts、interviews/、tests/memory.test.ts、tests/evals/memory-context-eval.ts | 这次与以后产生不同结果，改期保留当次例外（B1 M1–M4 全过），留出集 8/8 正确，50 条记忆库 Token 下降 87.6% 且过期泄露为 0 |
 | T3 | 事项版本审批与外部写入恢复 | 待认领 | 待认领 | apps/server/src/actions.ts、packages/integrations/src/google.ts、相关 engine 与 tests | 旧审批失效，创建成功后丢失回执可核对恢复，真实改期仍能更新 |
 | T4 | 固定时间的面试事件回放（首版） | Codex | 完成 | tests/interviews.test.ts | 邀请、改期、重复、乱序、多轮与取消及 API/Worker/重启验证；成本、模型抽取正确率等完整评测留待后续 |
 | B1 | 测试当前个人管家能力缺口，确定二开优先级 | Codex | 完成 | tests/evals/、docs/、交接文件 | 10 个独立 sample 探针：5 项符合目标，5 项暴露缺口；未修改生产功能，结论与边界见基线报告 |
@@ -15,6 +15,8 @@
 T0 完成后推进 T1，从第一条事件序列开始配套 T4。随后完成 T2、T3。T4 的具体文件名由实现者按现有测试结构确定。
 
 ## 已完成
+
+T2 · 2026-12-21，Antigravity 在 `liudongkun/seahare`（已对齐 `feat/creative-spaces`）完成分层记忆与上下文工程并释放负责人。新增三层记忆模型、LLM+规则提取、冲突演进链、混合语义召回、分层时间衰减、两阶段 Token 预算上下文构建器，接入面试提醒/聊天/后台任务/API。60 项回归测试与类型检查通过，B1 基线由 5/10 升至 8/10（M1–M4 全过），留出集 8/8 准确且平均 Token 节省 87.6%。复盘手册见 `docs/INTERVIEW_PREP_LOG.zh-CN.md`。
 
 F3 · Codex 已完成并释放负责人。加入按内容分类的图标和简体中文动态摘要，浏览器确认 4 条旧动态可读到译文，原文仍可查看。
 
