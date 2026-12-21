@@ -2,6 +2,20 @@
 
 最近核对日期为 2026-12-21，核对者 Antigravity。本文件用于多 Agent 与用户轮流接手，每完成一个可验证步骤后更新。
 
+## 最新交接：L2 国产大模型网关与国内互联网服务本土化适配
+
+- 基于 `liudongkun/seahare` 的 `eac4418`（P1）完成国产大模型与国内互联网服务本土化适配，全部改动留待确认提交。
+- 国产大模型路由：新增 `apps/server/src/localization/llm-providers.ts`（DeepSeek / 通义千问 / 豆包 / 智谱 / Kimi / 硅基流动 6 家预设），更新 `tanstack-agent.ts` 使用 `createOpenaiChatCompletions` 显式注入各厂商 API Key（解决强依赖 `OPENAI_API_KEY` 问题），更新 `agent.ts` 鉴权检测与 `memory/tokens.ts` 国产 Embedding 自动识别，并更新 `.env.example`。
+- 国内邮箱 IMAP/SMTP 适配器：新增 `packages/integrations/src/china-mail.ts`（零重依赖原生 Node TLS/TCP，内置 QQ/163/126/阿里/腾讯企业邮预设、163 RFC 2971 `ID` 握手防 `Unsafe Login`、RFC 2047 UTF-8/GBK MIME 解码）。
+- 国内自媒体 RSS/Atom 适配器：新增 `packages/integrations/src/china-feeds.ts`（RSS 2.0/Atom 1.0 解析、国内预设源、SSRF 私网与云元数据拦截、转标准 `ProactiveEvent`）。
+- 服务与治理集成：新增 `apps/server/src/localization/service.ts` & `routes.ts`（`/api/localization/*`），复用 `vault.ts` AES-256-GCM 加密保存邮箱授权码；IMAP 收信与 RSS 拉取直连 Proactive Loop，SMTP 发信强制经 T3 `ActionService` 人工审批门禁；同时优化 `proactive/triage.ts` 双向衡量长文章对用户关注画像的覆盖度。
+- 验证与评测证据：
+  - `pnpm.cmd typecheck` 与改动源码 Biome 检查通过。
+  - `node --import tsx --import ./tests/setup.ts --test tests/localization.test.ts tests/proactive.test.ts tests/governance.test.ts tests/memory.test.ts tests/actions.test.ts`：**34 / 34 通过**（含本地真实 TCP 模拟 163 IMAP 强制 ID 握手 + SMTP 审批发信全流程）。
+  - 本土化专项评测 `tests/evals/localization-eval.ts`（快照见 `docs/evals/localization-eval-2026-12-21.json`）：**7 / 7（100%）通过**。
+- 面试复盘手册已追加「记录 04 · 本土化适配」并同步更新总览：`docs/INTERVIEW_PREP_LOG.zh-CN.md`。
+- 边界与下一步：模拟 TCP 协议验证已完成，真实 QQ/163 账号实网验收待用户填入授权码验证；至此简历截图全部 4 个维度已 100% 有代码、测试与量化评测支撑。本轮收工后释放负责人。
+
 ## 最新交接：P1 Proactive Agent Loop 架构改造（双触发感知、统一事件、记忆裁决与安全派发）
 
 - 基于 `liudongkun/seahare` 的 `6ee4eba`（T3）完成 Proactive Agent Loop 架构改造，全部改动留待确认提交。

@@ -15,9 +15,11 @@
    - **Proactive Agent 主动感知与调度**（`apps/server/src/proactive/`，✅ 已完成 P1）：事件驱动与周期调度双触发 Loop，将邮件、自媒体/兴趣动态、日程变化统一为 `ProactiveEvent`，结合三层记忆与日历冲突判断重要性（4 级分流），主动规划持久化任务或安全提交审批提案。
    - **权限治理与安全审批**（`apps/server/src/governance/` + `actions.ts`，✅ 已完成 T3）：四级工具权限策略表、参数 Hash 绑定、跨模块业务资源版本守护与双重失效门禁、`outcome_unknown` 只读外部对账恢复。
 4. **L4 · 状态存储与隔离沙箱（`db.ts`、`apps/worker`、`apps/computer`）**：PGlite / PostgreSQL 统一 JSONB 存储 + `owner` 多租户隔离 + `compareAndSwap` 原子乐观锁；Playwright 浏览器、无外网 Linux 终端、无同源权限 iframe 沙箱。
-5. **L5 · 模型网关与外部连接器（`tanstack-agent.ts`、`packages/integrations/`）**：统一 `provider/model` 路由（兼容 OpenAI / Anthropic / Gemini 及 DeepSeek 等 Chat Completions 网关与 `/embeddings`），外部邮箱/日历/检索连接器及可选本土化适配器。
+5. **L5 · 模型网关与外部连接器（`tanstack-agent.ts`、`apps/server/src/localization/`、`packages/integrations/`，✅ 已完成本土化适配）**：统一 `provider/model` 路由，原生支持 DeepSeek / 通义千问 / 豆包 / 智谱 / Kimi / 硅基流动等 6 家国产大模型与国产 Embedding；外部连接器除 Google OAuth 外，新增零重依赖国内邮箱（QQ/163/126/阿里与腾讯企业邮 IMAP/SMTP + AES-256-GCM 凭据加密）与国内自媒体 RSS/Atom 源（含 SSRF 防护），全链路接入 Proactive Loop 与 T3 审批门禁。
 
 > **架构设计原则 · 个人化三件套解耦**：**Memory（内置核心）**负责动态演进的习惯/偏好/例外/任务态；**Skills/Tools** 负责标准化执行流程；**Personal Knowledge Base（个人知识库，如 Obsidian/本地 PDF）**作为**可选只读 RAG 插件**按需挂载，只提供事实证据与引用，不直接污染 Memory 画像，也不把高冲突动态邮件无脑塞进静态文档向量库。
+>
+> **工程分层原则 · 模块化单体 + 务实 DDD 四层划分（Functional Core, Imperative Shell）**：纵向按核心业务域切片（`memory/`、`governance/`、`proactive/`、`interviews/`、`localization/`），横向严格分离**接口层（`routes.ts` 只做鉴权与 Zod 校验）→ 应用编排层（`service.ts` 负责读库、CAS 写库与下游编排）→ 纯领域逻辑层（`packages/domain/` 共享契约 + `reconciler / context-builder / triage / sensors / events / policy` 等零 IO 纯函数）→ 外部适配层（`db.ts`、`packages/integrations/`、`tanstack-agent.ts`）**。借 Monorepo 共享领域类型避开传统重型 DDD 冗余的 PO/DO/DTO/VO 来回拷贝，同时让全部核心算法支持毫秒级离线回放与量化对照评测。
 
 ---
 
@@ -301,3 +303,66 @@
 
 5. **Q：这套 Proactive Loop 目前的边界是什么？下一步怎么演进？**
    **A**：① 当前 Triage 评分采用“记忆语义召回 + 规则特征”的确定性可解释打分，保证低延迟（~14ms）和可复现评测；对极复杂的跨多封长邮件意图推理，后续可在高不确定区间（如 `0.45..0.75` 灰区）按需调用轻量 LLM 二次复核（Tiered Routing，控制成本）；② 尚未接入真实外部 Webhook（如 Gmail Pub/Sub Push 回调）及国内服务数据源（IMAP / 国内内容源），后续直接适配 `POST /api/proactive/events` 即可无侵入接入。
+
+---
+
+## 记录 04 · 2026-12-21 · 国产大模型网关与国内互联网服务本土化适配（L2）
+
+### 1. 业务背景与改造前痛点（Why）
+
+上游 OpenFuse 是面向海外生态设计的，在国内落地 Personal Agent 时存在 3 个卡点：
+1. **国产大模型路由与密钥隔离缺失**：`tanstack-agent.ts` 只识别 `openai / anthropic / google`，写 `deepseek/deepseek-chat` 或 `qwen/qwen-plus` 直接报 `Unknown provider`；而且 `@tanstack/ai-openai` 的 `openaiChatCompletions()` 默认强制从 `OPENAI_API_KEY` 读密钥，导致不能直接使用各厂商独立环境变量（`DEEPSEEK_API_KEY`、`DASHSCOPE_API_KEY` 等）。
+2. **国内邮箱不可用**：国内个人用户主要使用 **QQ 邮箱、网易 163/126 邮箱、阿里/腾讯企业邮箱**（标准 IMAP/SMTP + 客户端授权码），而上游仅支持 Gmail OAuth。同时国内邮箱存在两个典型坑点：**网易 163 强制要求 RFC 2971 `IMAP ID` 握手（否则直接返回 `NO Unsafe Login`）**，以及大量中文邮件使用 **RFC 2047 GBK/GB18030 Base64/Quoted-Printable 编码**。
+3. **国内自媒体与资讯源缺失**：上游依赖海外 `search.parallel.ai/mcp`，对中文科技/自媒体源覆盖较弱，缺少可接入 Proactive Loop 的国内内容聚合通道及自定义源 SSRF 安全防护。
+
+---
+
+### 2. 上游底座 vs 个人增量边界（面试必清）
+
+| 维度 | 上游 OpenFuse 原生已有 | 本次个人二开增量（本土化适配） |
+| --- | --- | --- |
+| 模型路由 | 仅支持 `openai / anthropic / google` + 手动设 `OPENAI_BASE_URL` | 新增 6 家国产模型注册表（[llm-providers.ts](../apps/server/src/localization/llm-providers.ts)：DeepSeek / 通义 / 豆包 / 智谱 / Kimi / 硅基流动），在 `tanstack-agent.ts` 中改用 `createOpenaiChatCompletions(model, apiKey, { baseURL })` 彻底解耦 `OPENAI_API_KEY`，并在 `tokens.ts` 支持国产 Embedding 自动识别 |
+| 凭据加密 | `packages/integrations/src/vault.ts`（AES-256-GCM 封装） | 复用同一套 AES-256-GCM 加密信封存储国内邮箱客户端授权码（`credentials/china-mail`），严禁明文落库或回传 |
+| 邮件协议与发信 | 仅 Google Gmail REST API | 新增零第三方重依赖的原生 Node TLS/TCP **RFC 3501 IMAP + RFC 2971 ID + RFC 5321 SMTP** 客户端（[china-mail.ts](../packages/integrations/src/china-mail.ts)），内置 QQ/163/126/阿里/腾讯企业邮预设与 UTF-8/GBK MIME 解码；收信自动推送进 Proactive Loop，发信强制经 **T3 `ActionService` 人工审批门禁** |
+| 国内自媒体/资讯源 | 海外 Parallel MCP 搜索 | 新增零依赖 RSS 2.0 / Atom 1.0 解析器与国内预设源（[china-feeds.ts](../packages/integrations/src/china-feeds.ts)：少数派/阮一峰周刊/InfoQ 中文/36氪），内置 **SSRF 内网/云元数据地址拦截**，拉取结果直连 Proactive Loop 接受 T2 记忆个性化分流 |
+
+---
+
+### 3. 核心工程细节（面试加分点）
+
+1. **真实踩坑修复：`openaiChatCompletions` vs `createOpenaiChatCompletions`**
+   - 写完单元测试剥离 `OPENAI_API_KEY` 仅保留 `DEEPSEEK_API_KEY` 时，实测发现 `@tanstack/ai-openai` 的 `openaiChatCompletions(model, config)` 内部会强制读取 `process.env.OPENAI_API_KEY` 并抛出异常；查阅类型声明后切换为显式传密钥的 `createOpenaiChatCompletions(model, domestic.apiKey, { baseURL })`，真正做到各国产网关密钥独立隔离。
+2. **网易 163 邮箱 RFC 2971 `IMAP ID` 兼容与本地真实协议自测**
+   - 网易 163/126 在 `LOGIN` 成功后直接 `SELECT INBOX` 会拒登报 `Unsafe Login`。适配器通过预设 `requiresImapId: true` 在 `SELECT` 前自动发送 `ID ("name" "OpenFuse" ...)`。
+   - 测试中我们在进程内拉起真实 TCP 模拟 163 IMAP 服务端（强制未收 `ID` 则拒绝 `SELECT`）与模拟 SMTP 服务端，端到端跑通：`加密建连 → IMAP 收信解码 → Proactive Loop 识别面试改期并过滤营销垃圾 → T3 审批确认 → SMTP 发信`。
+3. **自定义内容源 SSRF 纵深防御**
+   - 允许用户添加自定义中文自媒体 RSS/Atom URL 时，在发起任何 HTTP 请求前先经 `assertSafeFeedUrl()` 拒绝非 `http(s)`、含嵌入式凭据、环回（`127.0.0.1 / localhost / ::1`）、私网（`10.x / 172.16-31.x / 192.168.x`）及云元数据（`169.254.169.254`）地址。
+
+---
+
+### 4. 量化评测与验证结果
+
+复现命令：`node --import tsx --import ./tests/setup.ts tests/evals/localization-eval.ts`  
+完整快照见 [localization-eval-2026-12-21.json](./evals/localization-eval-2026-12-21.json)。
+
+- **本土化专项评测（7 项）**：**7 / 7（100%）通过**（6 家国产 LLM 路由、国产 Embedding 自动识别、5 大国内邮箱预设 + 163 ID 标记、UTF-8 & GBK MIME 解码、AES-256-GCM 零明文泄露、4/4 SSRF 拦截、RSS 解析接入 Proactive + T2 记忆分流）。
+- **工程回归**：`pnpm.cmd typecheck`、Biome 检查，以及 `localization / proactive / governance / memory / actions` 共 **34 / 34 项测试全部通过**。
+
+---
+
+### 5. 高频面试深挖 Q&A
+
+1. **Q：你们适配国内大模型时遇到了哪些坑？怎么解决的？**
+   **A**：主要有两个坑：① 协议差异——OpenAI 新 SDK 默认走 `/v1/responses` 接口，但 DeepSeek、通义千问、智谱等国内网关普遍只兼容 `/v1/chat/completions`，所以我们统一路由到 Chat Completions 协议；② 密钥环境变量耦合——`@tanstack/ai-openai` 默认工厂强依赖 `OPENAI_API_KEY`，我们改用 `createOpenaiChatCompletions` 显式注入各厂商独立 Key（如 `DEEPSEEK_API_KEY / DASHSCOPE_API_KEY`）与默认 `baseURL`，用户只需一行 `MODEL=deepseek/deepseek-chat` 即可无感切换。
+
+2. **Q：为什么自己基于 Node 原生 TLS/TCP 写轻量 IMAP/SMTP，而不是引一堆第三方大包？**
+   **A**：Personal Agent 只需要非常聚焦的协议子集（IMAP `LOGIN / ID / SELECT / FETCH` 与 SMTP `EHLO / AUTH LOGIN / MAIL / RCPT / DATA`），零重依赖既避免了供应链风险和打包膨胀，又让我们可以精准控制**网易 163 RFC 2971 `ID` 握手**、**GBK/GB18030 中文邮件解码**和**超时销毁**，且能用本地 TCP Mock 服务端做 100% 确定性的协议级回归测试。
+
+3. **Q：国内邮箱需要客户端授权码（相当于长期密码），你们怎么防止安全泄露？**
+   **A**：严格复用 OpenFuse 的 `vault.ts`（**AES-256-GCM 带 AAD 认证加密**），以 `v1.<nonce>.<tag>.<ciphertext>` 形式按 `owner` 隔离落库，API 响应绝不回传授权码，且 `live` 模式强制校验 `TOKEN_ENCRYPTION_KEY`；同时 SMTP 发信口**不直接暴露给聊天或前端**，必须经过 T3 `ActionService` 人工确认审批门禁后才能由服务端执行。
+
+4. **Q：国内自媒体内容聚合接入后，如何防止用户填一个内网 URL 把服务端打成 SSRF 跳板？**
+   **A**：在 `china-feeds.ts` 里做 URL 协议白名单（仅 `http/https`）、拒绝内嵌账号密码，并拦截 `localhost`、环回地址、RFC 1918 私网段与 `169.254.169.254` 云元数据地址；同时限制单次响应最大 1 MiB 和 12 秒超时，并把解析后的文章内容作为 `untrusted data` 喂入 Proactive Loop。
+
+5. **Q：当前本土化适配的现实边界是什么？**
+   **A**：① 本次通过本地真实 TCP 协议 Mock 服务器验证了 IMAP/SMTP 全流程，真实 QQ/163 线上邮箱收发与复杂 multipart/HTML 附件解析尚需真实授权码做实网验收；② 微信生态/公众号/小红书等封闭平台没有开放官方 RSS，当前通过标准 RSS/Atom（可对接自建 RSSHub）保持合规、无反爬对抗边界。

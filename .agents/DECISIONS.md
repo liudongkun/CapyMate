@@ -54,3 +54,7 @@
 ## D012 · 2026-12-21 · 以双触发统一事件 Loop 贯通 Proactive Agent、分层记忆与权限治理
 
 将原本分散在 `service.ts` 中的孤立轮询改造为统一的四阶段 Proactive Agent Loop（`Perceive → Normalize → Context-Aware Triage → Safe Dispatch`）。实时事件推入（`POST /api/proactive/events`）与基于 `TaskWorker` 租约的周期差分拉取（邮件、自媒体/兴趣动态、日历增删改快照差分）共用规范化 `ProactiveEvent` 与 SHA-256 `fingerprint` 幂等去重空间。裁决层直接消费 T2 分层记忆与日历重叠/早间免排会约束，输出 `ignore / digest / notify / act_plan` 四级分流以防止提醒疲劳；主动规划出的外部写入动作强制路由至 T3 `ActionService.propose` 生成带 `resourceGuard` 的待审提案，实现感知、记忆与权限治理三大中台的端到端闭环。
+
+## D013 · 2026-12-21 · 零重依赖适配国产大模型网关、国内 IMAP/SMTP 邮箱与 RSS/Atom 资讯源
+
+通过声明式国产模型注册表（DeepSeek / 通义千问 / 豆包 / 智谱 / Kimi / 硅基流动）与 `createOpenaiChatCompletions` 显式传参，实现各厂商 API Key 与 `baseURL` 独立隔离（不再强制要求 `OPENAI_API_KEY`），并支持可选国产 Embedding 自动解析。国内邮箱采用原生 Node TLS/TCP 实现轻量 RFC 3501 IMAP（内置网易 163/126 强制 RFC 2971 `ID` 握手与 UTF-8/GBK MIME 解码）和 RFC 5321 SMTP，授权码复用 `vault.ts` AES-256-GCM 加密存储，收信接入 Proactive Loop、发信强制走 T3 `ActionService` 人工审批门禁。国内自媒体资讯通过标准 RSS 2.0 / Atom 1.0 适配器接入并强制校验 SSRF 私有网段与云元数据拦截，保持合规且无第三方重依赖。

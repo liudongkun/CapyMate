@@ -9,6 +9,7 @@ import type {
 } from "../../../../packages/domain/src/proactive.ts";
 import { buildMemoryContext } from "../memory/context-builder.ts";
 import { resolveEffectivePreference } from "../memory/reconciler.ts";
+import { lexicalSimilarity } from "../memory/tokens.ts";
 
 const noiseMailPattern =
   /退订|促销|优惠券|广告|限时特惠|周报汇总|newsletter|unsubscribe|promotion|marketing|sale\s+ends|digest\s+roundup/i;
@@ -125,10 +126,11 @@ export function evaluateProactiveEvent(
   if (strongMatches.length > 0) {
     const top = strongMatches[0];
     if (event.type === "feed.discovery") {
-      // Feed discoveries get strongly personalized by profile/topic relevance.
-      const boost = top.relevance >= 0.32 ? 0.48 : 0.28;
+      // Measure both query->memory relevance and memory->article interest coverage.
+      const effectiveRel = Math.max(top.relevance, lexicalSimilarity(top.memory.text, text));
+      const boost = effectiveRel >= 0.32 ? 0.48 : 0.28;
       score += boost;
-      reasons.push(`高匹配用户长期关注画像（relevance=${top.relevance.toFixed(2)}）`);
+      reasons.push(`高匹配用户长期关注画像（relevance=${effectiveRel.toFixed(2)}）`);
     } else if (top.entityMatch) {
       score += 0.14;
       reasons.push("命中已跟踪的实体记忆上下文");

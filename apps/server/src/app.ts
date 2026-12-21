@@ -29,6 +29,7 @@ import { GoogleAuth } from "./google-auth.ts";
 import { verifyProposalResourceGuard } from "./governance/guards.ts";
 import { governancePolicySummary } from "./governance/policy.ts";
 import { interviewRoutes } from "./interviews/routes.ts";
+import { localizationRoutes } from "./localization/routes.ts";
 import { proactiveRoutes } from "./proactive/routes.ts";
 import { rateLimit } from "./rate-limit.ts";
 import { spacesRoutes } from "./spaces/routes.ts";
@@ -45,18 +46,34 @@ export async function createApp(
     files = new Files(db, config, auth),
     google = new GoogleAuth(db, config),
     workspace = new WorkspaceService(db, config, files, google);
+  let agent!: AgentService;
   const actions = new ActionService(db, {
-    execute: (owner, input, connectionId, targetVersion) =>
-      workspace.execute(owner, input, connectionId, targetVersion),
+    execute: async (owner, input, connectionId, targetVersion) => {
+      if (input.kind === "email.send") {
+        const chinaMail = await agent.localization.mailStatus(owner);
+        if (chinaMail.connected) {
+          return agent.localization.sendApprovedMail(owner, input.data);
+        }
+      }
+      return workspace.execute(owner, input, connectionId, targetVersion);
+    },
     prepare: (owner, input, connectionId) => workspace.prepare(owner, input, connectionId),
     verifyGuard: (owner, proposal) => verifyProposalResourceGuard(db, owner, proposal, config.mode),
     reconcile: (owner, proposal) => workspace.reconcile(owner, proposal),
-    connected: (owner) => workspace.connected(owner),
-    connection: (owner) => workspace.connection(owner),
+    connected: async (owner) =>
+      (await workspace.connected(owner)) || (await agent.localization.mailStatus(owner)).connected,
+    connection: async (owner) => {
+      const googleConn = await workspace.connection(owner);
+      if (googleConn) return googleConn;
+      const chinaMail = await agent.localization.mailStatus(owner);
+      return chinaMail.connected
+        ? { id: `china-mail:${chinaMail.provider}`, account: chinaMail.email }
+        : null;
+    },
   });
   const browser = new BrowserService(db, config, auth, files);
   const computer = new ComputerService(db, config, options.docker);
-  const agent = new AgentService(db, config, workspace, files, actions, browser, computer);
+  agent = new AgentService(db, config, workspace, files, actions, browser, computer);
   const intelligence = new CopilotKitIntelligence({ apiKey: config.intelligenceApiKey });
   const runtime = makeRuntime(config, agent, auth, intelligence);
   const app = new Hono<{ Variables: { owner: string } }>();
@@ -179,6 +196,7 @@ export async function createApp(
   app.route("/api/spaces", spacesRoutes(agent.spaces));
   app.route("/api/feed", feedRoutes(agent.feed));
   app.route("/api/proactive", proactiveRoutes(agent.proactive));
+  app.route("/api/localization", localizationRoutes(agent.localization));
   app.route("/api/computer", computerRoutes(computer, files));
   app.get("/api/calendars", async (c) => c.json(await workspace.calendars(c.get("owner"))));
   app.get("/api/calendar/events", async (c) => {

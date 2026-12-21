@@ -1,0 +1,100 @@
+{
+  "evaluation": "国产大模型接口与国内互联网服务本土化适配离线评测",
+  "total": 7,
+  "passed": 7,
+  "passRatePct": 100,
+  "checks": [
+    {
+      "id": "LOC-1",
+      "area": "llm",
+      "check": "6 家主流国产大模型网关（DeepSeek/通义/豆包/智谱/Kimi/硅基流动）原生路由解析",
+      "pass": true,
+      "observed": [
+        {
+          "id": "deepseek",
+          "baseURL": "https://api.deepseek.com/v1"
+        },
+        {
+          "id": "qwen",
+          "baseURL": "https://dashscope.aliyuncs.com/compatible-mode/v1"
+        },
+        {
+          "id": "doubao",
+          "baseURL": "https://ark.cn-beijing.volces.com/api/v3"
+        },
+        {
+          "id": "zhipu",
+          "baseURL": "https://open.bigmodel.cn/api/paas/v4"
+        },
+        {
+          "id": "moonshot",
+          "baseURL": "https://api.moonshot.cn/v1"
+        },
+        {
+          "id": "siliconflow",
+          "baseURL": "https://api.siliconflow.cn/v1"
+        }
+      ]
+    },
+    {
+      "id": "LOC-2",
+      "area": "llm",
+      "check": "国产 Embedding 网关自动识别（DashScope text-embedding-v3）",
+      "pass": true,
+      "observed": {
+        "model": "text-embedding-v3",
+        "baseUrl": "https://dashscope.aliyuncs.com/compatible-mode/v1"
+      }
+    },
+    {
+      "id": "LOC-3",
+      "area": "mail",
+      "check": "国内主流邮箱预设（QQ/163/126/阿里/腾讯企业邮）及 163 RFC 2971 ID 强制握手标记",
+      "pass": true,
+      "observed": {
+        "presets": ["qq", "163", "126", "aliyun_exmail", "tencent_exmail", "custom"],
+        "imap163IdRequired": true
+      }
+    },
+    {
+      "id": "LOC-4",
+      "area": "mail",
+      "check": "中文邮件头 RFC 2047 UTF-8 与 GBK 编码解码准确",
+      "pass": true,
+      "observed": {
+        "utf8": "面试邀约确认",
+        "gbk": "中文测试"
+      }
+    },
+    {
+      "id": "LOC-5",
+      "area": "security",
+      "check": "邮箱授权码经 AES-256-GCM 加密落库，响应与存储均无明文泄露",
+      "pass": true,
+      "observed": {
+        "envelopeVersion": "v1",
+        "connected": true
+      }
+    },
+    {
+      "id": "LOC-6",
+      "area": "security",
+      "check": "自定义国内 RSS/Atom 源 SSRF 防护（拦截环回、内网与云元数据地址）",
+      "pass": true,
+      "observed": {
+        "blocked": "4/4"
+      }
+    },
+    {
+      "id": "LOC-7",
+      "area": "media",
+      "check": "国内 RSS/Atom 解析并接入 Proactive Loop + T2 记忆个性化分流",
+      "pass": true,
+      "observed": {
+        "parsed": 2,
+        "techDecision": "act_plan",
+        "noiseDecision": "ignore"
+      }
+    }
+  ]
+}

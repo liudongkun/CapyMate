@@ -31,6 +31,7 @@ import { AppError } from "../errors.ts";
 import { FeedService } from "../feed/service.ts";
 import type { Files } from "../files.ts";
 import { InterviewService } from "../interviews/service.ts";
+import { LocalizationService } from "../localization/service.ts";
 import { backgroundFailure } from "../log.ts";
 import { MemoryService } from "../memory/service.ts";
 import { ProactiveService } from "../proactive/service.ts";
@@ -61,6 +62,7 @@ export class AgentService {
   readonly spaces: SpacesService;
   readonly feed: FeedService;
   readonly proactive: ProactiveService;
+  readonly localization: LocalizationService;
   private maintenance?: ReturnType<typeof setInterval>;
   private refreshing = false;
   constructor(
@@ -78,6 +80,7 @@ export class AgentService {
     this.spaces = new SpacesService(db);
     this.feed = new FeedService(this);
     this.proactive = new ProactiveService(this);
+    this.localization = new LocalizationService(this);
     this.worker = new TaskWorker(db, (owner, task, context) => this.execute(owner, task, context), {
       settled: (owner, task) => this.publishOutcome(owner, task),
     });

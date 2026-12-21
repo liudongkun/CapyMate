@@ -15,20 +15,39 @@ import {
 } from "@tanstack/ai";
 import { type AnthropicChatModel, anthropicText } from "@tanstack/ai-anthropic";
 import { type GeminiTextModel, geminiText } from "@tanstack/ai-gemini";
-import { type OpenAIChatModel, openaiChatCompletions, openaiText } from "@tanstack/ai-openai";
+import {
+  createOpenaiChatCompletions,
+  type OpenAIChatModel,
+  openaiChatCompletions,
+  openaiText,
+} from "@tanstack/ai-openai";
 import { map, mergeMap, type Observable } from "rxjs";
 import { z } from "zod";
 import { MODEL_MAX_RETRIES } from "../config.ts";
+import { resolveDomesticLlm } from "../localization/llm-providers.ts";
 
 // Same "provider/model" strings, env vars and base URL formats as the AI SDK resolver in
 // @copilotkit/runtime. Each provider SDK retries transient failures up to MODEL_MAX_RETRIES times.
-function adapter(spec: string) {
+export function resolveModelAdapter(spec: string) {
   const [, provider = "", model = ""] = spec.trim().match(/^([^/:]*)[/:](.*)$/) ?? [];
   if (!provider || !model.trim())
     throw new Error(
-      `Invalid model string "${spec}". Use "openai/gpt-5", "anthropic/claude-sonnet-4.5", or "google/gemini-2.5-pro".`,
+      `Invalid model string "${spec}". Use "openai/gpt-5", "deepseek/deepseek-chat", "qwen/qwen-plus", "doubao/<endpoint>", "zhipu/glm-4-plus", "anthropic/claude-sonnet-4.5", or "google/gemini-2.5-pro".`,
     );
   const id = model.trim();
+  const domestic = resolveDomesticLlm(provider, id);
+  if (domestic) {
+    if (domestic.apiKey) {
+      return createOpenaiChatCompletions(domestic.modelId as OpenAIChatModel, domestic.apiKey, {
+        baseURL: domestic.baseURL,
+        maxRetries: MODEL_MAX_RETRIES,
+      });
+    }
+    return openaiChatCompletions(domestic.modelId as OpenAIChatModel, {
+      baseURL: domestic.baseURL,
+      maxRetries: MODEL_MAX_RETRIES,
+    });
+  }
   switch (provider.toLowerCase()) {
     case "openai":
       // OpenAI-compatible endpoints that do not implement the Responses API
@@ -69,7 +88,7 @@ export function completeModelText(model: string, system: string, content: string
   const abortController = new AbortController();
   const timeout = setTimeout(() => abortController.abort(), 30_000);
   return chat({
-    adapter: adapter(model),
+    adapter: resolveModelAdapter(model),
     messages: [{ role: "user", content }],
     systemPrompts: [system],
     stream: false,
@@ -86,7 +105,7 @@ export function unknownProvider(
     ? ` For a model on your OPENAI_BASE_URL gateway, use "openai/${spec.trim()}".`
     : "";
   return new Error(
-    `Unknown provider "${provider}" in "${spec}". Supported: openai, anthropic, google (gemini).${hint}`,
+    `Unknown provider "${provider}" in "${spec}". Supported: openai, anthropic, google (gemini), deepseek, qwen (dashscope), doubao (ark), zhipu (glm), moonshot (kimi), siliconflow.${hint}`,
   );
 }
 
@@ -150,7 +169,7 @@ export function tanstackAgent(options: {
       )
         system += `\n## Application State\nThis is state from the application that you can edit by calling AGUISendStateSnapshot or AGUISendStateDelta.\n\`\`\`json\n${JSON.stringify(input.state, null, 2)}\n\`\`\`\n`;
       return chat({
-        adapter: adapter(options.model),
+        adapter: resolveModelAdapter(options.model),
         messages: converted.messages,
         systemPrompts: system ? [system] : [],
         tools: [

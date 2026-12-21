@@ -120,14 +120,53 @@ export function embeddingConfigFromEnv(
   env: Record<string, string | undefined> = process.env,
 ): EmbeddingConfig | null {
   const model = env.MEMORY_EMBEDDING_MODEL?.trim() || env.OPENAI_EMBEDDING_MODEL?.trim();
-  const apiKey = env.MEMORY_EMBEDDING_API_KEY?.trim() || env.OPENAI_API_KEY?.trim();
-  if (!model || !apiKey) return null;
-  const baseUrl = (
-    env.MEMORY_EMBEDDING_BASE_URL?.trim() ||
-    env.OPENAI_BASE_URL?.trim() ||
-    "https://api.openai.com/v1"
-  ).replace(/\/+$/, "");
-  return { apiKey, baseUrl, model };
+  const explicitKey = env.MEMORY_EMBEDDING_API_KEY?.trim() || env.OPENAI_API_KEY?.trim();
+  if (model && explicitKey) {
+    const baseUrl = (
+      env.MEMORY_EMBEDDING_BASE_URL?.trim() ||
+      env.OPENAI_BASE_URL?.trim() ||
+      "https://api.openai.com/v1"
+    ).replace(/\/+$/, "");
+    return { apiKey: explicitKey, baseUrl, model };
+  }
+  // Auto-resolve domestic embedding gateways when opted in via MEMORY_EMBEDDING_AUTO=true.
+  if (env.MEMORY_EMBEDDING_AUTO === "true") {
+    const domesticCandidates: Array<{
+      keyEnv: string;
+      baseEnv: string;
+      baseUrl: string;
+      model: string;
+    }> = [
+      {
+        keyEnv: "DASHSCOPE_API_KEY",
+        baseEnv: "DASHSCOPE_BASE_URL",
+        baseUrl: "https://dashscope.aliyuncs.com/compatible-mode/v1",
+        model: "text-embedding-v3",
+      },
+      {
+        keyEnv: "ZHIPU_API_KEY",
+        baseEnv: "ZHIPU_BASE_URL",
+        baseUrl: "https://open.bigmodel.cn/api/paas/v4",
+        model: "embedding-3",
+      },
+      {
+        keyEnv: "SILICONFLOW_API_KEY",
+        baseEnv: "SILICONFLOW_BASE_URL",
+        baseUrl: "https://api.siliconflow.cn/v1",
+        model: "BAAI/bge-m3",
+      },
+    ];
+    for (const candidate of domesticCandidates) {
+      const key = env[candidate.keyEnv]?.trim();
+      if (!key) continue;
+      return {
+        apiKey: key,
+        baseUrl: (env[candidate.baseEnv]?.trim() || candidate.baseUrl).replace(/\/+$/, ""),
+        model: model || candidate.model,
+      };
+    }
+  }
+  return null;
 }
 
 /** Optional OpenAI-compatible embeddings client. Returns null on network/config unavailability. */

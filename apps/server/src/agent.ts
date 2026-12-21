@@ -11,6 +11,7 @@ import type { Config } from "./config.ts";
 import { ConversationAgent } from "./engine/conversation.ts";
 import type { AgentService } from "./engine/service.ts";
 import { createJevAdapter, type JevAdapter } from "./jev/adapter.ts";
+import { hasAnyDomesticLlmKey } from "./localization/llm-providers.ts";
 
 export function agentConfigured(config: Config) {
   return (
@@ -21,7 +22,8 @@ export function agentConfigured(config: Config) {
           config.model &&
             (process.env.OPENAI_API_KEY ||
               process.env.ANTHROPIC_API_KEY ||
-              process.env.GOOGLE_API_KEY),
+              process.env.GOOGLE_API_KEY ||
+              hasAnyDomesticLlmKey()),
         ))
   );
 }
