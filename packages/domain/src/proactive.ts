@@ -118,3 +118,59 @@ export const proactiveScheduleSchema = z.object({
   intervalMinutes: z.number().int().min(1).max(1440).default(5),
 });
 export type ProactiveScheduleInput = z.infer<typeof proactiveScheduleSchema>;
+
+export const proactiveWebhookProviderSchema = z.enum(["feishu", "wecom", "dingtalk", "generic"]);
+export type ProactiveWebhookProvider = z.infer<typeof proactiveWebhookProviderSchema>;
+
+export const proactiveMinLevelSchema = z.enum(["digest", "notify", "act_plan"]);
+export type ProactiveMinLevel = z.infer<typeof proactiveMinLevelSchema>;
+
+export const proactiveQuietHoursSchema = z.object({
+  enabled: z.boolean().default(true),
+  startHour: z.number().int().min(0).max(23),
+  endHour: z.number().int().min(0).max(23),
+  timeZone: z.string().trim().min(1).max(80).default("Asia/Shanghai"),
+  allowCriticalBreakthrough: z.boolean().default(true),
+});
+export type ProactiveQuietHours = z.infer<typeof proactiveQuietHoursSchema>;
+
+export const proactiveChannelInputSchema = z.object({
+  id: z.string().trim().min(1).max(80).optional(),
+  name: z.string().trim().min(1).max(120),
+  provider: proactiveWebhookProviderSchema,
+  webhookUrl: z.url({ protocol: /^https?$/ }).max(2048),
+  secret: z.string().trim().max(512).optional(),
+  enabled: z.boolean().default(true),
+  minLevel: proactiveMinLevelSchema.default("notify"),
+  quietHours: proactiveQuietHoursSchema.optional(),
+});
+export type ProactiveChannelInput = z.infer<typeof proactiveChannelInputSchema>;
+
+export interface ProactiveChannelSummary {
+  id: string;
+  name: string;
+  provider: ProactiveWebhookProvider;
+  webhookHost: string;
+  webhookUrlMasked: string;
+  hasSecret: boolean;
+  enabled: boolean;
+  minLevel: ProactiveMinLevel;
+  quietHours?: ProactiveQuietHours;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ProactiveDeliveryRecord {
+  id: string;
+  dedupKey: string;
+  channelId: string;
+  channelName: string;
+  provider: ProactiveWebhookProvider;
+  title: string;
+  decision: ProactiveDecisionLevel;
+  importance: number;
+  status: "sent" | "failed" | "suppressed_quiet_hours" | "skipped_level";
+  httpStatus?: number;
+  error?: string;
+  sentAt: string;
+}

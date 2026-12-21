@@ -40,10 +40,22 @@ export interface InterviewItem {
     status: "pending" | "due" | "missed";
   } | null;
 }
+export interface InterviewCandidateDraft {
+  company?: string;
+  round?: string;
+  reference?: string;
+  action?: InterviewChange;
+  start?: string;
+  end?: string;
+  timeZone?: string;
+  location?: string;
+  missingFields: string[];
+}
 export interface InterviewIssue {
   id: string;
   mail: Mail;
   reason: string;
+  candidate?: InterviewCandidateDraft;
 }
 export interface InterviewBook {
   id: string;

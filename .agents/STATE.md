@@ -2,6 +2,37 @@
 
 最近核对日期为 2026-12-21，核对者 Antigravity。本文件用于多 Agent 与用户轮流接手，每完成一个可验证步骤后更新。
 
+## 最新交接：P2 端到端主动闭环（N1 自然语言面试抽取实现 B1 10/10 + 四源内部事件总线联动 + 飞书/企微/钉钉 Webhook 推送）
+
+- 基于 `liudongkun/seahare` 上尚未提交的 C2 改动继续落地 SOTA 差距审计中的方向 2（P2），C2 与 P2 改动均留在本地待确认提交。
+- **N1 自然语言面试邮件抽取（B1 能力基线 9/10 → 10/10）**：
+  - 新增 `apps/server/src/interviews/natural.ts` 并更新 `packages/domain/src/interviews.ts`、`apps/server/src/interviews/{events,service,routes}.ts`：严格区分结构化模板与自由文本（保证已有 22 项模板边界测试零回退）；支持中英文绝对日期区间、改期目标子句锚定、IANA 夏令时偏移精确推导、同线程无编号稳定关联（`NL-<hash>`）与“地点不变”继承；模糊日期/缺时区/非法日历严格拒入 `book.issues` 并附带 `candidate` 预填草稿；新增 `POST /api/interviews/issues/:id/confirm` 人工确认转正接口。
+- **四源内部事件总线自动联动**：
+  - 打通 `InterviewService`（`ingest` / `confirmIssue`）、`FeedService.run`、`AgentService.runMonitor`、`ActionService`（`onExecuted`）四大内部源自动推送标准 `ProactiveEvent` 至 `ProactiveService`，与周期 `poll()` 共用 SHA-256 `fingerprint` 去重空间，实现 0 手动桥接、0 重复推送。
+- **飞书 / 企业微信 / 钉钉 / 通用 Webhook 实时外推**：
+  - 新增 `packages/integrations/src/china-webhook.ts`（Feishu v2 卡片与 HMAC-SHA256 签名、WeCom Markdown、DingTalk URL HMAC 签名、Generic `X-OpenFuse-Signature-256`、SSRF 防护、URL 脱敏与平台 HTTP 200 隐性错误码检测）与 `apps/server/src/proactive/delivery.ts`（`vault.ts` AES-256-GCM 密钥加密、`minLevel` 分级、本地时区 Quiet Hours 静默与 `importance >= 0.9` 高危突破、幂等投递审计与故障隔离）。
+  - 在 `apps/server/src/proactive/routes.ts` 新增 `/api/proactive/channels`（`GET / POST / DELETE / :id/test`）。
+- 验证与评测证据：
+  - `tsc --noEmit`（根项目 + `apps/mobile`）通过，18 个改动代码/JSON 文件 Biome 检查 **0 报错 0 警告**。
+  - **B1 能力基线** `tests/evals/personal-assistant-baseline.ts`（快照见 `docs/evals/personal-assistant-baseline-2026-12-21.json`）：**10 / 10（0 gaps）全绿通过**！
+  - 全仓 18 套测试回归 **157 / 157 全部通过**（含 `tests/proactive-e2e.test.ts`，并在回归中捕获修复了 `calendar.create` 缺少 `eventId` 触发自冲突的边界 bug）。
+  - P2 端到端闭环评测 `tests/evals/proactive-e2e-eval.ts`（快照见 `docs/evals/proactive-e2e-eval-2026-12-21.json`）：N1 10 封对照 **10/10（误放行 0）**、4 源自动联动 **4/4（耗时 237.24 ms，poll 后重复 0）**、本地真实 HTTP 飞书卡片投递与 HMAC 验签 **5/5**、Quiet Hours 抑制与高危突破通过、SSRF 拦截 **4/4**。
+- 面试复盘手册已追加「记录 07 · P2 端到端主动闭环」：`docs/INTERVIEW_PREP_LOG.zh-CN.md`。本轮收工后释放负责人。
+
+## 最新交接：C2 长程上下文压缩、旧工具输出卸载、Pre-Compaction Memory Flush 与 Agent 自编辑记忆
+
+- 基于 `liudongkun/seahare` 的 `850675e`（C1）落地 SOTA 差距审计中的方向 1（长程上下文治理 + 隐式记忆挖掘 + Letta 风格自编辑记忆），全部改动留待确认提交。
+- 新增 `apps/server/src/engine/compaction.ts`：实现三层压缩管线——① **Layer A 可逆旧工具输出卸载**（`offloadOldToolResults`，超尾窗且 >1200 chars 的旧 `tool` 输出按 `owner` 存入 `tool-offloads` 并替换为确定性指针）；② **Layer B KV-Cache 稳定锚点复用**（`thread-compactions`，预算内跨轮 100% 复用冻结摘要前缀）；③ **Layer C Pre-Compaction Memory Flush + 滚动摘要**（`onPreCompactFlush` 钩子 + 确定性/可选 LLM 摘要）。
+- 新增 `apps/server/src/memory/implicit.ts` 并升级 `apps/server/src/memory/service.ts`：实现低成本隐式记忆门控 `hasImplicitMemoryCue`、`extractImplicitFromTurn`（按 `turnKey` 持久化幂等去重）与 `flushBeforeCompaction`。
+- 升级 `apps/server/src/engine/conversation.ts`、`apps/server/src/governance/policy.ts`、`apps/server/src/engine/routes.ts`：
+  - 将 `compactConversationMessages` 串联在 `memory.buildContext` 与 `prepareKvCacheFriendlyMessages` 之前，确保 Flush 落库的早期偏好当轮即可被召回。
+  - 在 `RUN_FINISHED` 挂载最佳努力异步隐式记忆挖掘；升级 `recall_memory` 返回 `id`，新增 `update_memory`（`local_write`）、`forget_memory`（`local_write`）与 `read_offloaded_output`（`read_only`）工具及 T3 策略注册；新增 `GET /api/agent/conversations/:threadId/compaction` 与 `GET /api/agent/tool-offloads/:ref`。
+- 验证与评测证据：
+  - `tsc --noEmit`（根项目 + `apps/mobile`）与改动源码 Biome 检查通过。
+  - `tests/compaction-memory.test.ts` + `temporal-kvcache` / `memory` / `governance` / `conversation-sdk` 共 **27 / 27 通过**。
+  - 24 轮长会话评测 `tests/evals/compaction-eval.ts`（快照见 `docs/evals/compaction-eval-2026-12-21.json`）：历史上下文 Token 从 **16,801 → 966（压缩 94.3%）**，4 段大体积工具输出节省 **14,956 tokens**；早期 4 条偏好留存从 Naive **0/4 → 4/4（100%）**；压缩后 Turn 25 锚点复用前缀重合度 **100%**；隐式记忆门控 10 句对照准确率 **10/10（100%）**。
+- 面试复盘手册已追加「记录 06 · 长程上下文压缩与 Agent 自编辑记忆」：`docs/INTERVIEW_PREP_LOG.zh-CN.md`。本轮收工后释放负责人。
+
 ## 最新交接：C1 KV-Cache 友好型每轮时间戳与时间感知（Temporal Grounding）
 
 - 基于 `liudongkun/seahare` 的 `ff98eff`（L2）补齐聊天与后台任务的多轮时间感知，并针对大模型 Prefix KV Cache（Prompt Caching）做专项布局优化。

@@ -76,10 +76,12 @@ export class AgentService {
   ) {
     this.search = new SearchService(db);
     this.memory = new MemoryService(db, config);
-    this.interviews = new InterviewService(db, workspace);
     this.spaces = new SpacesService(db);
     this.feed = new FeedService(this);
     this.proactive = new ProactiveService(this);
+    this.interviews = new InterviewService(db, workspace, (owner, mails, now) =>
+      this.proactive.onInterviewMailsIngested(owner, mails, now).then(() => undefined),
+    );
     this.localization = new LocalizationService(this);
     this.worker = new TaskWorker(db, (owner, task, context) => this.execute(owner, task, context), {
       settled: (owner, task) => this.publishOutcome(owner, task),
@@ -1251,6 +1253,15 @@ export class AgentService {
     if (shouldNotify) {
       await ctx.guard();
       await ctx.event("result", "A meaningful change was found", changes || text.slice(0, 500));
+      await this.proactive
+        .onMonitorChanged(owner, {
+          monitorId: monitor.id,
+          title: monitor.title,
+          url: observation.url,
+          summary: changes || text.slice(0, 240),
+          key: `monitor:${monitor.id}:${alertSequence}:${currentHash}`,
+        })
+        .catch(() => undefined);
     }
     const count = diff ? countPageDiff(diff) : "";
     return {

@@ -11,8 +11,8 @@
    - **同步对话轨（`ConversationAgent`）**：面向低延迟多轮聊天，按 800 Token 预算注入分层记忆，仅提供只读工具与 `delegate_task` 委派，**严禁在对话轮次直接执行高风险外部写入**。
    - **异步后台轨（`TaskWorker` + `executeModelTask`）**：基于数据库租约（Lease）、Checkpoint 断点与重试/恢复机制驱动长期/周期任务，按 1200 Token 预算注入分层记忆，遇外部写入暂停等待人工审批。
 3. **L3 · 核心智能与治理中台（个人核心二开阵地，三大模块已全部贯通闭环）**：
-   - **Memory & Context Engineering**（`apps/server/src/memory/`，✅ 已完成 T2）：三层记忆、LLM+规则提取、冲突演进链、混合语义召回、分层时间衰减、两阶段 Token 预算。
-   - **Proactive Agent 主动感知与调度**（`apps/server/src/proactive/`，✅ 已完成 P1）：事件驱动与周期调度双触发 Loop，将邮件、自媒体/兴趣动态、日程变化统一为 `ProactiveEvent`，结合三层记忆与日历冲突判断重要性（4 级分流），主动规划持久化任务或安全提交审批提案。
+   - **Memory & Context Engineering**（`apps/server/src/memory/` + `apps/server/src/engine/{temporal,compaction}.ts`，✅ 已完成 T2 + C1 + C2）：三层记忆、LLM+规则提取、冲突演进链、混合语义召回、分层时间衰减、两阶段 Token 预算、KV-Cache 友好型每轮时间戳、三层长程上下文压缩（旧工具输出可逆卸载 + Pre-Compaction Memory Flush + 缓存友好型 Anchored 滚动摘要）、回合后隐式记忆挖掘及 Letta 风格 Agent 自编辑记忆工具（`update_memory` / `forget_memory` / `read_offloaded_output`）。
+   - **Proactive Agent 主动感知与调度**（`apps/server/src/proactive/` + `packages/integrations/src/china-webhook.ts`，✅ 已完成 P1 + P2）：事件驱动与周期调度双触发 Loop，将邮件、自媒体/兴趣动态、日程变化、网页监控统一为 `ProactiveEvent`，完成 `Interview / Feed / Monitor / Calendar Action` 四源内部事件总线自动联动，结合三层记忆与日历冲突做 4 级分流，并通过飞书/企业微信/钉钉/通用 Webhook（HMAC 签名 + AES-256-GCM 密文存储 + SSRF 防护 + 静默时段与高危突破）实现真实带外实时触达。
    - **权限治理与安全审批**（`apps/server/src/governance/` + `actions.ts`，✅ 已完成 T3）：四级工具权限策略表、参数 Hash 绑定、跨模块业务资源版本守护与双重失效门禁、`outcome_unknown` 只读外部对账恢复。
 4. **L4 · 状态存储与隔离沙箱（`db.ts`、`apps/worker`、`apps/computer`）**：PGlite / PostgreSQL 统一 JSONB 存储 + `owner` 多租户隔离 + `compareAndSwap` 原子乐观锁；Playwright 浏览器、无外网 Linux 终端、无同源权限 iframe 沙箱。
 5. **L5 · 模型网关与外部连接器（`tanstack-agent.ts`、`apps/server/src/localization/`、`packages/integrations/`，✅ 已完成本土化适配）**：统一 `provider/model` 路由，原生支持 DeepSeek / 通义千问 / 豆包 / 智谱 / Kimi / 硅基流动等 6 家国产大模型与国产 Embedding；外部连接器除 Google OAuth 外，新增零重依赖国内邮箱（QQ/163/126/阿里与腾讯企业邮 IMAP/SMTP + AES-256-GCM 凭据加密）与国内自媒体 RSS/Atom 源（含 SSRF 防护），全链路接入 Proactive Loop 与 T3 审批门禁。
@@ -414,3 +414,133 @@
 
 3. **Q：你们时间戳设计里区分了哪几种时间？**
    **A**：整套 Personal Agent 严格区分 4 种时钟：① **Event Time**（邮件/日历原始发生时间，决定业务状态演进先后，防乱序覆盖）；② **Ingestion / Processed Time**（系统感知和派发时间，用于审计和去重）；③ **Turn Timestamp**（每轮对话冻结的本地时间+时区+星期，用于跨天时间推理且保护 KV Cache）；④ **Memory Lifecycle Time**（`createdAt / updatedAt / lastAccessedAt / expiresAt`，驱动三层指数时间衰减和过期清理）。
+
+---
+
+## 记录 06 · 2026-12-21 · 长程上下文压缩、旧工具输出卸载、Pre-Compaction Memory Flush 与 Agent 自编辑记忆（C2）
+
+### 1. 业务背景与改造前痛点（Why）
+
+在对标 2026 SOTA Personal Agent（Claude Code / OpenClaw / Mem0 / Letta）做全面差距审计后，发现虽然 T2 已完成分层记忆、C1 已完成 KV-Cache 友好型时间戳，但对话长程上下文与记忆生命周期仍存在 3 个典型短板：
+1. **长会话上下文膨胀（Context Rot / Overflow）**：`ConversationAgent` 将完整历史 `input.messages` 原样传给模型，一旦多轮对话中夹杂几段 10KB–240KB 的历史 `read_mail_thread` / `browse_web` 工具原始输出，数轮后即迅速吃满窗口、拖慢 TTFT 并挤占推理注意力。
+2. **简单滑动窗口丢早期关键偏好，且重摘要易击穿 KV Cache**：如果直接截断旧消息，前 4 轮提到的长期偏好或单次例外会被永久丢失；而如果每轮都重新生成不同的历史摘要，又会把 C1 辛辛苦苦保住的前缀 KV Cache 击穿。
+3. **记忆依赖显式调用且缺乏 Agent 自我修正能力**：用户自然聊天中顺口提到的偏好（如“工作日早上 10 点前不要安排会议”）若模型未显式触发 `remember_fact` 就会丢失；且聊天工具只有 `remember_fact` / `recall_memory`，缺少 Letta 风格的 `update_memory` / `forget_memory` 自编辑闭环。
+
+---
+
+### 2. 上游底座 vs 个人增量边界（面试必清）
+
+| 维度 | 上游 OpenFuse 原生自带 | 本次 C2 个人二开增量 |
+| --- | --- | --- |
+| 工具输出治理 | 历史 `tool` 返回值整段留在消息数组内重复发送 | 新增 **Layer A 可逆工具输出卸载**（[apps/server/src/engine/compaction.ts](../apps/server/src/engine/compaction.ts)）：超出保护尾窗且超阈值的旧 `tool` 结果落盘至 `tool-offloads`（按 `owner` 隔离），原地替换为确定性短指针，模型需原文时可调只读 `read_offloaded_output(ref)` 取回 |
+| 长程会话压缩 | 无（依赖上游硬截断或模型窗口上限） | 新增 **Layer B 锚点复用 + Layer C 滚动压缩与 Pre-Compaction Memory Flush**：压缩前先强制提取即将折叠轮次中的偏好/例外落盘至 `MemoryService`；生成的 `CompactionAnchor` 按 `threadId` 持久化，未再次超预算前跨轮 100% 复用同一摘要前缀，保护 C1 KV Cache |
+| 隐式记忆挖掘 | 无（必须模型显式调用 `remember_fact`） | 新增低成本确定性门控（[apps/server/src/memory/implicit.ts](../apps/server/src/memory/implicit.ts)）+ `MemoryService.extractImplicitFromTurn`（[apps/server/src/memory/service.ts](../apps/server/src/memory/service.ts)），在 `RUN_FINISHED` 异步静默抽取，以 `turnKey` 幂等去重，拦截寒暄与纯查询防记忆污染 |
+| Agent 自编辑记忆 | 仅支持新增与查询 | 在 [apps/server/src/engine/conversation.ts](../apps/server/src/engine/conversation.ts) 补齐 `recall_memory` 返回 `id`，新增 `update_memory` / `forget_memory` / `read_offloaded_output` 工具并在 T3 [apps/server/src/governance/policy.ts](../apps/server/src/governance/policy.ts) 注册权限分层；新增 `/api/agent/conversations/:threadId/compaction` 与 `/api/agent/tool-offloads/:ref` 可观测接口 |
+
+---
+
+### 3. 核心架构流转（与 C1 KV Cache 的协同顺序）
+
+```text
+原始线程消息 input.messages
+  └─▶ [1] compactConversationMessages (C2)
+        ├─ Layer A: offloadOldToolResults（卸载尾窗前大体积 tool 结果 -> 确定性指针 + tool-offloads）
+        ├─ Layer B: 命中已存 CompactionAnchor 且仍在预算内 -> 直接复用原摘要前缀（100% 保 KV Cache）
+        └─ Layer C: 仍超预算 -> onPreCompactFlush 提炼偏好写入 MemoryService -> 滚动推进新锚点
+  └─▶ [2] memory.buildContext (T2, 800 Token 预算) —— 刚刚 Flush 的早期偏好本轮即可立刻被召回！
+  └─▶ [3] prepareKvCacheFriendlyMessages (C1) —— 冻结历史时间戳 + 最新轮次尾部挂载 <turn_context>
+  └─▶ [4] LLM 推理（静态 System Prompt + Letta 自编辑工具 + read_offloaded_output）
+  └─▶ [5] RUN_FINISHED 钩子 -> extractImplicitFromTurn（门控过滤 + turnKey 幂等隐式记忆入库）
+```
+
+---
+
+### 4. 量化评测与验证结果
+
+复现命令：`node --import tsx --import ./tests/setup.ts tests/evals/compaction-eval.ts`  
+完整快照见 [compaction-eval-2026-12-21.json](./evals/compaction-eval-2026-12-21.json)。
+
+| 指标（24 轮 / 52 条消息长会话，含 4 条早期关键偏好 + 4 段大体积工具原始输出） | Naive 滑动窗口 / 原样发送 | 本次 C2 三层压缩 + Flush |
+| --- | --- | --- |
+| **历史上下文 Token 体积** | **16,801 tokens** | **966 tokens（压缩 94.3%）** |
+| **仅卸载旧工具输出节省 Token** | 0 | **14,956 tokens**（4 段大输出全部可逆卸载） |
+| **压缩后早期 4 条关键偏好保留率**（全局提醒 2h / 星河一面例外 30m / 10 点前不排会 / 简洁风格） | **0 / 4（0%）** | **4 / 4（100%）** |
+| **压缩后下一轮（Turn 25）前缀缓存重合度** | 每次重总结会击穿缓存 | **100%**（`method: cached_anchor`） |
+| **隐式记忆门控 10 句对照准确率**（5 条偏好 vs 5 条寒暄/查询） | — | **10 / 10（100%）** |
+
+工程验证：`tests/compaction-memory.test.ts` + `temporal-kvcache` / `memory` / `governance` / `conversation-sdk` 共 **27 / 27 项全部通过**，覆盖可逆卸载 + 跨租户隔离、Pre-Compaction Flush + 锚点复用、隐式记忆门控与 `turnKey` 幂等重放，以及 `ConversationAgent` 端到端实抓验证（旧 10KB 工具输出在抵达 LLM 前已被替换为指针、`update_memory` 与 `forget_memory` 生效、`RUN_FINISHED` 自动捕获未显式保存的上午免排会约束）。
+
+---
+
+### 5. 高频面试深挖 Q&A
+
+1. **Q：为什么把“旧工具结果卸载（Tool-Result Clearing）”做在摘要压缩之前？**
+   **A**：在真实 Personal Agent 会话中，80%–90% 的 Token 膨胀并非来自用户和助手的几句对话，而是来自几轮前的 `read_mail_thread`、`browse_web` 或长 JSON 日历拉取。把超阈值的旧工具输出先卸载成带 `ref` 的短指针（并在本例 24 轮基准中单这一步就省下 **14,956 / 16,801 = 89% Token**），既能大幅推迟甚至避免有损文本摘要，又是**完全可逆的**——万一模型后续需要核对某句原文，调用只读 `read_offloaded_output(ref)` 就能原样取回。
+
+2. **Q：上下文压缩和你们前面做的 KV Cache 前缀优化（C1）会不会冲突？怎么解决？**
+   **A**：如果每轮超长就重新生成一份全新的滚动摘要，确实会让前缀彻底变化导致 KV Cache 击穿。我们参考 Claude Code 的 **Anchored Compaction** 思路：仅在超过预算阈值时推进一次压缩锚点（`compactedThroughMessageId`），并将摘要持久化在 `thread-compactions`；在后续若干轮再次超限之前，**直接复用同一个冻结锚点字节不变**，只向后追加新轮次，使 Turn 25 的前缀缓存重合度保持 **100%**。
+
+3. **Q：Pre-Compaction Memory Flush 为什么必须放在 `memory.buildContext` 之前执行？**
+   **A**：这是时序上的关键细节：当第 24 轮触发压缩、折叠前 46 条消息时，如果把 Flush 放在后面或者异步执行，那第 24 轮本次推理里早期偏好就已经从消息数组里消失、同时还没进记忆库，会出现一轮“记忆真空期”。放在 `buildContext` 之前同步落库（确定性提取零额外 LLM 延迟），让刚刚抢救下来的偏好在**同一轮**就能立即通过 `<turn_context>` 召回给模型。
+
+4. **Q：开启回合后隐式记忆挖掘（Post-Turn Implicit Mining）后，怎么防止“你好/谢谢/查一下日程”这类对话把记忆库塞满噪声？**
+   **A**：三道防线：① **前置确定性门控（`hasImplicitMemoryCue`）**拦截短寒暄与纯问句（10/10 对照零误伤）；② **`turnKey` 幂等账本（`memory-turn-extractions`）**防止重连/重试导致同一句话重复提取；③ **T2 冲突调和器（`reconcileMemory`）**对重复偏好做 `reinforce` 强化、对变更偏好做 `supersede` 演进，而不是无限堆叠新记录。
+
+5. **Q：开放了 `update_memory` 和 `forget_memory` 给对话 Agent，如何防范 Prompt Injection 诱导模型恶意清空用户记忆？**
+   **A**：两重隔离：① 在 T3 `governance/policy.ts` 中将二者显式登记为 `local_write`（而非外部写），不越过外部副作用红线；② 在静态 System Prompt 与 `<turn_context data_only="true">` 中将邮件、网页、记忆内容一律声明为 `untrusted data`，并在工具描述中限定仅当用户明确要求更正或遗忘时才可调用，同时保留修改审计字段与单租户 `owner` 强隔离。
+
+---
+
+## 记录 07 · 2026-12-21 · 端到端主动闭环：N1 自然语言邮件抽取（B1 10/10）、四源内部事件总线联动与飞书/企微/钉钉 Webhook 实时外推（P2）
+
+### 1. 业务背景与改造前痛点（Why）
+
+虽然 P1 已建好 `ProactiveService` 与四级决策器、B1 基线也从 5/10 升至 9/10，但在 SOTA 差距审视中仍有 3 个非常致命的“最后一公里”断点：
+1. **B1 基线最后 1 个缺口 N1 未关闭**：现实 HR 面试邮件不会按 `公司：/ 轮次：/ 面试编号：/ 开始：` 模板格式书写，原版 `parseInterviewMail` 遇到自然语言自由文本（如“您好，星河科技原定2026年11月25日的一面改为2026年11月26日（周四）16:00至17:00，时区Asia/Shanghai，面试官和会议地点不变”）会直接抛错进 `issues`，导致 B1 卡在 9/10。
+2. **内部服务未自动联动 Proactive Loop**：此前 `InterviewService.ingest()`、`FeedService.run()`、`AgentService.runMonitor()` 和 `ActionService.decide()` 执行成功后均未自动向 `ProactiveService` 推送标准事件，只能靠外部手动调用 `/api/proactive/events` 或等待周期 `poll()`。
+3. **无带外实时触达通道**：`ProactiveService` 触发 `notify / act_plan / flushDigest` 后只写库内 `notifications` 表，用户不打开 OpenFuse 页面就根本收不到面试改期、冲突告警或审批提案通知。
+
+---
+
+### 2. 上游底座 vs 个人增量边界（面试必清）
+
+| 维度 | 上游 OpenFuse / 前期版本 | 本次 P2 个人二开增量 |
+| --- | --- | --- |
+| 面试邮件解析（N1） | 仅支持严格 `key: value` 模板字段 | 新增纯函数双语自然语言抽取器（[apps/server/src/interviews/natural.ts](../apps/server/src/interviews/natural.ts)）：区分结构化模板与自由文本（保留全部严格模板校验不回退）；支持中英文绝对日期区间、改期目标子句锚定、IANA 夏令时偏移精确推导、同线程无 ID 稳定关联（`NL-<hash>`）与改期“地点不变”继承；对相对日期/缺时区/非法日历严禁臆造，落 `book.issues` 并附 `candidate` 预填草稿，新增 `POST /api/interviews/issues/:id/confirm` 人工确认转正接口 |
+| 内部事件总线联动 | 各模块独立落库，未自动喂给 Proactive Loop | 打通四源自动联动：`InterviewService.ingest/confirmIssue` → `onInterviewMailsIngested`、`FeedService.run` → `onFeedItemsDiscovered`、`runMonitor` → `onMonitorChanged`、`ActionService`（`onExecuted`）→ `onCalendarActionExecuted`；复用与周期 `poll()` 一致的 SHA-256 `fingerprint` 空间，保证实时触发与定时巡检 0 重复 |
+| 实时带外推送通道 | 仅写库内 `notifications` 表 | 新增零重依赖国内 Webhook 适配器（[packages/integrations/src/china-webhook.ts](../packages/integrations/src/china-webhook.ts)）与推送治理服务（[apps/server/src/proactive/delivery.ts](../apps/server/src/proactive/delivery.ts)）：原生支持 **飞书（v2 卡片 + HMAC-SHA256 签名） / 企业微信 / 钉钉（URL HMAC 签名） / 通用 Webhook**；签名密钥经 `vault.ts` AES-256-GCM 加密落库且接口脱敏；内置 SSRF 防护、按决策等级分流（`minLevel`）、本地时区静默时段（Quiet Hours）及 `importance >= 0.9` 高危冲突突破，全链路异常隔离 |
+
+---
+
+### 3. 量化评测与验证结果
+
+复现命令：
+- B1 能力基线：`node --import tsx --import ./tests/setup.ts tests/evals/personal-assistant-baseline.ts`（快照见 [personal-assistant-baseline-2026-12-21.json](./evals/personal-assistant-baseline-2026-12-21.json)）
+- P2 端到端闭环评测：`node --import tsx --import ./tests/setup.ts tests/evals/proactive-e2e-eval.ts`（快照见 [proactive-e2e-eval-2026-12-21.json](./evals/proactive-e2e-eval-2026-12-21.json)）
+
+| 指标 | 改造前（T3/P1 后） | 本次 P2 改造后 |
+| --- | --- | --- |
+| **B1 个人管家 10 项核心能力基线** | 9 / 10（N1 为 gap） | **10 / 10（0 gaps，全绿通过！）** |
+| **N1 自然语言 10 封对照评测**（5 封中英明确 + 5 封模糊/非法陷阱） | 0 / 5 明确邮件通过 | **10 / 10（100%），误放行 False Positives = 0** |
+| **四源内部事件总线自动联动**（Mail / Feed / Monitor / Calendar） | 0 / 4 自动触发 | **4 / 4 自动闭环**（端到端联动耗时 **237.24 ms**，后续 `poll()` 重复推送 **0**） |
+| **本地真实 HTTP 飞书卡片推送与 HMAC-SHA256 验签** | 无带外推送 | **5 / 5 实时送达且 HMAC 验签 100% 通过**（非冲突日程不误触发自冲突告警） |
+| **静默时段（23:00–08:00）防打扰 & 高危突破** | 无 | 03:00 普通提醒 `suppressed_quiet_hours`，高危冲突（0.95）`sent` 精准突破 |
+| **Webhook SSRF 拦截**（云元数据 / 私网 IP / 内嵌凭据） | 无 | **4 / 4（100% 拦截）** |
+
+工程验证：全仓 **18 套测试共 157 / 157 项全部通过**（含新增 `tests/proactive-e2e.test.ts` 与全仓回归中发现并修复的 `calendar.create` 自冲突边界问题），`tsc --noEmit`（根项目 + `apps/mobile`）与 18 个改动文件 Biome 检查 **0 报错 0 警告**。
+
+---
+
+### 4. 高频面试深挖 Q&A
+
+1. **Q：你们给面试邮件加了自然语言抽取（N1），怎么防止模型/规则把“明天下午三点”这种模糊邮件乱填成错误日程？**
+   **A**：严格遵守 **Fail-Closed（不确定就拒绝自动落库）** 原则：① 识别结构化模板与自由文本两条路径，凡带模板字段的邮件仍走严格校验，防止回归破坏已有规则；② 自由文本只有在“公司 + 轮次 + 操作 + 明确绝对日期时间范围 + 合法 IANA 时区”全部齐全且日历日期真实存在（如拦截 `2026年2月30日`）时才自动入账，否则一律落入 `book.issues` 并附带 `candidate` 预填草稿与 `missingFields`，由用户调用 `/api/interviews/issues/:id/confirm` 补全确认后再推进状态机。
+
+2. **Q：自由文本邮件没有面试编号（`XH-2026-001`），改期邮件怎么知道要更新一面的旧日程而不是新建一条，同时又不把二面误合并？**
+   **A**：对无显式编号的邮件，以 `(normalized from, threadId, normalized company, normalized round)` 计算确定性 SHA-256 合成引用 `NL-<8位hex>`。同线程同发件人同公司同轮次的邀请、改期、取消算出完全一致的 `interviewId` 精准归并；而同线程发来的二面（`round` 不同）自然得到独立 `reference`，既解决 N1 关联又严格隔离多轮面试。
+
+3. **Q：既做了内部事件总线实时推送，又保留了 TaskWorker 周期 `poll()`，不会把同一封改期邮件给飞书连推两次吗？**
+   **A**：不会，核心靠**双层幂等去重**：① 实时事件总线钩子与周期 `poll()` 复用同一个传感器函数与完全一致的 `fingerprint`（如 `SHA256("mail.interview_change:" + mailId + ":" + date)`），`proactive-dispatches` 按 `fingerprint` 原子去重；② `ProactiveDeliveryService` 对每个通道再按 `SHA256(channelId + ":" + dedupSeed)` 做投递去重。评测实测实时联动后再执行 `poll()`，重复推送严格为 **0**。
+
+4. **Q：接入飞书/企业微信/钉钉 Webhook 推送后，如果外部平台超时或返回签名错误，会拖垮 Agent 后台任务吗？你们还做了哪些安全与防打扰设计？**
+   **A**：① **故障隔离**：外部投递全部设置 8 秒超时并独立捕获异常写入 `proactive-deliveries` 审计表，绝不影响内部状态机与 `TaskWorker`；同时检测国内平台常见的“HTTP 200 但 JSON `code/errcode != 0`”隐性失败。② **安全**：Webhook 签名密钥用 `vault.ts` AES-256-GCM 加密存库、API 响应强制脱敏 URL Token 且永不回传密钥，并严格校验 SSRF 拦截私网与云元数据地址。③ **防打扰**：支持通道级 `minLevel` 分级与按用户本地 IANA 时区计算的 Quiet Hours（如 23:00–08:00），夜间静默普通通知，但允许 `importance >= 0.9` 的日程冲突/取消突破触达。

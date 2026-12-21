@@ -8,17 +8,28 @@ import type {
   InterviewHistory,
   InterviewItem,
 } from "../../../../packages/domain/src/interviews.ts";
+import {
+  extractNaturalInterviewCandidate,
+  hasStructuredInterviewFields,
+  parseNaturalInterviewMail,
+} from "./natural.ts";
 
 export const interviewHash = (value: string) => createHash("sha256").update(value).digest("hex");
 const normalize = (value: string) =>
   value.normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase();
 
-/** Parse explicit source fields. Ambiguous free-form mail stays available for review. */
+/**
+ * Parse explicit structured fields, or unambiguous natural-language interview emails (N1).
+ * Malformed structured templates and ambiguous free-form mail stay in `book.issues` for review.
+ */
 export function parseInterviewMail(mail: Mail): InterviewEvent {
   if (!z.iso.datetime({ offset: true }).safeParse(mail.date).success)
     throw new Error("The source email needs a valid sent time.");
   if (mail.body.length > 12000)
     throw new Error("The interview email is too long to process safely.");
+  if (!hasStructuredInterviewFields(mail.body)) {
+    return parseNaturalInterviewMail(mail);
+  }
   const fields = new Map<string, string>();
   for (const line of mail.body.split(/\r?\n/)) {
     const match = /^\s*([^:：]+)[:：]\s*(.*?)\s*$/.exec(line);
@@ -173,7 +184,8 @@ function applyEvent(
     item.start = event.start;
     item.end = event.end;
     item.timeZone = event.timeZone;
-    item.location = event.location;
+    // Preserve previous location when a reschedule states "location unchanged" (empty location).
+    item.location = event.location || item.location;
   }
   item.reminder =
     item.status === "scheduled" && item.start
@@ -223,11 +235,15 @@ export function applyInterviewMails(
     try {
       applyEvent(book, parseInterviewMail(mail), receivedAt, resolveLeadMinutes);
     } catch (error) {
+      const candidate = hasStructuredInterviewFields(mail.body)
+        ? undefined
+        : extractNaturalInterviewCandidate(mail);
       book.issues.push({
         id: mail.id,
         mail,
         reason:
           error instanceof Error ? error.message : "The interview email could not be understood.",
+        ...(candidate ? { candidate } : {}),
       });
     }
   }
@@ -242,6 +258,53 @@ export function applyInterviewMails(
         };
       }
     }
+    if (!item.reminder || Date.parse(item.reminder.at) > now) continue;
+    item.reminder.status = Date.parse(item.start ?? "") > now ? "due" : "missed";
+  }
+  book.revision++;
+  book.checkedAt = receivedAt;
+  return book;
+}
+
+/**
+ * Promote a pending `book.issues` entry into a tracked interview after the user reviews
+ * and confirms its exact fields (e.g. filling a missing time zone or relative date).
+ */
+export function applyConfirmedInterviewIssue(
+  previous: InterviewBook,
+  issueId: string,
+  confirmed: Omit<InterviewEvent, "mail">,
+  now: number,
+  resolveLeadMinutes?: ReminderLeadResolver,
+): InterviewBook {
+  const book = structuredClone(previous);
+  const idx = book.issues.findIndex((issue) => issue.id === issueId);
+  if (idx < 0) throw new Error("Interview issue not found.");
+  const issue = book.issues[idx];
+  if (confirmed.action !== "cancel") {
+    if (!confirmed.start || !confirmed.end || !confirmed.timeZone) {
+      throw new Error("Confirmed interview requires explicit start, end, and time zone.");
+    }
+    const checked = eventDraftSchema.safeParse({
+      title: confirmed.reference,
+      start: confirmed.start,
+      end: confirmed.end,
+      timeZone: confirmed.timeZone,
+    });
+    if (!checked.success) {
+      throw new Error("The confirmed interview date, time range or time zone is invalid.");
+    }
+    for (const value of [confirmed.start, confirmed.end]) {
+      const local = localDateTime(value, confirmed.timeZone);
+      if (`${local.date}T${local.time}` !== value.slice(0, 16)) {
+        throw new Error("The time-zone name and timestamp offset disagree.");
+      }
+    }
+  }
+  const receivedAt = new Date(now).toISOString();
+  applyEvent(book, { ...confirmed, mail: issue.mail }, receivedAt, resolveLeadMinutes);
+  book.issues.splice(idx, 1);
+  for (const item of book.items) {
     if (!item.reminder || Date.parse(item.reminder.at) > now) continue;
     item.reminder.status = Date.parse(item.start ?? "") > now ? "due" : "missed";
   }

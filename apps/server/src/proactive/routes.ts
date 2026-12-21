@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { z } from "zod";
 import {
+  proactiveChannelInputSchema,
   proactiveScheduleSchema,
   pushProactiveEventSchema,
 } from "../../../../packages/domain/src/proactive.ts";
@@ -31,6 +32,21 @@ export function proactiveRoutes(service: ProactiveService): Hono<{ Variables: { 
   });
 
   app.post("/digest/flush", async (c) => c.json(await service.flushDigest(c.get("owner"))));
+
+  app.get("/channels", async (c) => c.json(await service.delivery.listChannels(c.get("owner"))));
+
+  app.post("/channels", async (c) => {
+    const body = proactiveChannelInputSchema.parse(await c.req.json());
+    return c.json(await service.delivery.upsertChannel(c.get("owner"), body), 201);
+  });
+
+  app.delete("/channels/:id", async (c) =>
+    c.json(await service.delivery.removeChannel(c.get("owner"), c.req.param("id"))),
+  );
+
+  app.post("/channels/:id/test", async (c) =>
+    c.json(await service.delivery.testChannel(c.get("owner"), c.req.param("id"))),
+  );
 
   return app;
 }

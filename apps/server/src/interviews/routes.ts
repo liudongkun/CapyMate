@@ -6,6 +6,17 @@ import { AppError } from "../errors.ts";
 import { interviewDemoMail, interviewDemoScenarios } from "./demo.ts";
 import { interviewHash } from "./events.ts";
 
+const confirmIssueSchema = z.object({
+  company: z.string().trim().min(1).max(160),
+  round: z.string().trim().min(1).max(160),
+  reference: z.string().trim().min(1).max(160),
+  action: z.enum(["invite", "reschedule", "cancel"]),
+  start: z.iso.datetime({ offset: true }).optional(),
+  end: z.iso.datetime({ offset: true }).optional(),
+  timeZone: z.string().trim().min(1).max(80).optional(),
+  location: z.string().trim().max(240).default(""),
+});
+
 export function interviewRoutes(agent: AgentService) {
   const app = new Hono<{ Variables: { owner: string } }>();
   app.get("/", async (c) => {
@@ -16,6 +27,11 @@ export function interviewRoutes(agent: AgentService) {
     return c.json({ book, task });
   });
   app.post("/sync", async (c) => c.json(await agent.trackInterviewMail(c.get("owner")), 202));
+  app.post("/issues/:id/confirm", async (c) => {
+    const confirmed = confirmIssueSchema.parse(await c.req.json());
+    const book = await agent.interviews.confirmIssue(c.get("owner"), c.req.param("id"), confirmed);
+    return c.json({ book });
+  });
   app.post("/demo", async (c) => {
     if (agent.config.mode !== "sample")
       throw new AppError("Interview examples are available only in the sample workspace.", 403);

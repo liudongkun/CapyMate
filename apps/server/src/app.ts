@@ -60,6 +60,8 @@ export async function createApp(
     prepare: (owner, input, connectionId) => workspace.prepare(owner, input, connectionId),
     verifyGuard: (owner, proposal) => verifyProposalResourceGuard(db, owner, proposal, config.mode),
     reconcile: (owner, proposal) => workspace.reconcile(owner, proposal),
+    onExecuted: (owner, proposal) =>
+      agent.proactive.onCalendarActionExecuted(owner, proposal).then(() => undefined),
     connected: async (owner) =>
       (await workspace.connected(owner)) || (await agent.localization.mailStatus(owner)).connected,
     connection: async (owner) => {

@@ -1,17 +1,22 @@
 import type { Mail } from "../../../../packages/domain/src/index.ts";
-import type { InterviewBook, InterviewItem } from "../../../../packages/domain/src/interviews.ts";
+import type {
+  InterviewBook,
+  InterviewEvent,
+  InterviewItem,
+} from "../../../../packages/domain/src/interviews.ts";
 import type { AgentMemory } from "../../../../packages/domain/src/memory.ts";
 import type { Store } from "../db.ts";
 import { AppError } from "../errors.ts";
 import { invalidateStaleInterviewProposals } from "../governance/guards.ts";
 import { resolveEffectivePreference } from "../memory/reconciler.ts";
 import type { WorkspaceService } from "../workspace.ts";
-import { applyInterviewMails, interviewHash } from "./events.ts";
+import { applyConfirmedInterviewIssue, applyInterviewMails, interviewHash } from "./events.ts";
 
 export class InterviewService {
   constructor(
     private readonly db: Store,
     private readonly workspace: WorkspaceService,
+    private readonly onMailsApplied?: (owner: string, mails: Mail[], now: number) => Promise<void>,
   ) {}
 
   async connection(owner: string) {
@@ -108,6 +113,84 @@ export class InterviewService {
       );
       if (saved) {
         await invalidateStaleInterviewProposals(this.db, owner, saved.items, now);
+        if (this.onMailsApplied) {
+          const prevReceiptIds = new Set(previous.receipts.map((r) => r.id));
+          const newlyAppliedIds = new Set<string>();
+          for (const item of saved.items) {
+            for (const entry of item.history) {
+              if (
+                !prevReceiptIds.has(entry.event.mail.id) &&
+                (entry.outcome === "applied" || entry.outcome === "needs_review")
+              ) {
+                newlyAppliedIds.add(entry.event.mail.id);
+              }
+            }
+          }
+          const newlyAppliedMails = mails.filter((m) => newlyAppliedIds.has(m.id));
+          if (newlyAppliedMails.length > 0) {
+            await this.onMailsApplied(owner, newlyAppliedMails, now).catch(() => undefined);
+          }
+        }
+        return saved;
+      }
+    }
+    throw new AppError("Interview state changed repeatedly. Please retry.", 409);
+  }
+
+  /**
+   * Confirm an ambiguous interview email in `book.issues` with user-verified fields
+   * and promote it into a tracked `InterviewItem` atomically via CAS.
+   */
+  async confirmIssue(
+    owner: string,
+    issueId: string,
+    confirmed: Omit<InterviewEvent, "mail">,
+    now = Date.now(),
+  ): Promise<InterviewBook> {
+    const connection = await this.connection(owner);
+    const bookId = interviewHash(connection.id);
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const previous = await this.db.get<InterviewBook>(owner, "interview-books", bookId);
+      if (!previous) throw new AppError("Interview issue not found.", 404);
+      const issue = previous.issues.find((entry) => entry.id === issueId);
+      if (!issue) throw new AppError("Interview issue not found.", 404);
+      const memories = await this.db.list<AgentMemory>(owner, "memories");
+      const resolveLeadMinutes = (item: InterviewItem) => {
+        const resolved = resolveEffectivePreference(
+          memories,
+          "interview.reminder_lead_minutes",
+          {
+            kind: "interview",
+            id: item.id,
+            reference: item.reference,
+            company: item.company,
+            round: item.round,
+          },
+          now,
+        );
+        return typeof resolved?.value === "number" && resolved.value > 0 ? resolved.value : 24 * 60;
+      };
+      let next: InterviewBook;
+      try {
+        next = applyConfirmedInterviewIssue(previous, issueId, confirmed, now, resolveLeadMinutes);
+      } catch (error) {
+        throw new AppError(
+          error instanceof Error ? error.message : "Invalid confirmed interview details.",
+          422,
+        );
+      }
+      const saved = await this.db.compareAndSwap<InterviewBook>(
+        owner,
+        "interview-books",
+        bookId,
+        { revision: previous.revision },
+        { ...next },
+      );
+      if (saved) {
+        await invalidateStaleInterviewProposals(this.db, owner, saved.items, now);
+        if (this.onMailsApplied) {
+          await this.onMailsApplied(owner, [issue.mail], now).catch(() => undefined);
+        }
         return saved;
       }
     }

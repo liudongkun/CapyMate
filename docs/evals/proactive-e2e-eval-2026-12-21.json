@@ -1,0 +1,23 @@
+{
+  "evaluation": "P2 端到端主动闭环（N1自然语言抽取 + 4源内部事件总线联动 + 飞书Webhook签名外推）离线评测",
+  "n1NaturalLanguageExtractor": {
+    "cases": 10,
+    "correct": 10,
+    "accuracyPct": 100,
+    "falsePositives": 0
+  },
+  "internalEventBusAutoLinkage": {
+    "linkedSources": ["calendar", "feed", "mail", "monitor"],
+    "linkedSourceCount": "4/4",
+    "totalDispatches": 5,
+    "endToEndLatencyMs": 237.24,
+    "duplicatePushesAfterPoll": 0
+  },
+  "webhookDeliveryAndSecurity": {
+    "feishuDeliveredCount": 5,
+    "feishuHmacVerified": "5/5",
+    "quietHoursRegularStatus": "suppressed_quiet_hours",
+    "quietHoursCriticalBreakthroughStatus": "sent",
+    "ssrfBlocked": "4/4"
+  }
+}

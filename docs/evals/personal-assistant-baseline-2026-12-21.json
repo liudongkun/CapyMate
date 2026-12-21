@@ -1,0 +1,110 @@
+{
+  "evaluation": "程序级 sample 能力基线，非模型评分或真实账号验收",
+  "clock": "2026-11-23T04:00:00.000Z",
+  "supported": 10,
+  "gaps": 0,
+  "results": [
+    {
+      "id": "S1",
+      "check": "明确字段邀请和改期关联同一事项",
+      "expected": {
+        "sameItem": true,
+        "start": "2026-11-26T16:00:00+08:00"
+      },
+      "observed": {
+        "sameItem": true,
+        "start": "2026-11-26T16:00:00+08:00"
+      },
+      "status": "supported"
+    },
+    {
+      "id": "S2",
+      "check": "重复和晚到旧通知不覆盖最新安排",
+      "expected": {
+        "items": 1,
+        "start": "2026-11-26T16:00:00+08:00",
+        "oldReminderGone": true
+      },
+      "observed": {
+        "items": 1,
+        "start": "2026-11-26T16:00:00+08:00",
+        "oldReminderGone": true
+      },
+      "status": "supported"
+    },
+    {
+      "id": "S3",
+      "check": "取消一面且保留二面",
+      "expected": ["cancelled", "scheduled"],
+      "observed": ["cancelled", "scheduled"],
+      "status": "supported"
+    },
+    {
+      "id": "N1",
+      "check": "自由文本邮件生成候选面试安排（此用例时间明确）",
+      "expected": {
+        "items": 1,
+        "start": "2026-11-26T16:00:00+08:00",
+        "unresolved": 0
+      },
+      "observed": {
+        "items": 1,
+        "start": "2026-11-26T16:00:00+08:00",
+        "unresolved": 0
+      },
+      "status": "supported"
+    },
+    {
+      "id": "M1",
+      "check": "已保存的长期偏好改变实际提醒提前量",
+      "expected": 2,
+      "observed": 2,
+      "status": "supported"
+    },
+    {
+      "id": "M2",
+      "check": "单次例外覆盖长期默认值",
+      "expected": 2,
+      "observed": 2,
+      "status": "supported"
+    },
+    {
+      "id": "M3",
+      "check": "改期后当前事项保留两小时例外",
+      "expected": 2,
+      "observed": 2,
+      "status": "supported"
+    },
+    {
+      "id": "M4",
+      "check": "新增二面使用一天默认提前量（对照）",
+      "expected": 24,
+      "observed": 24,
+      "status": "supported"
+    },
+    {
+      "id": "A1",
+      "check": "改期后旧时间审批不能写入日历（手动构造旧提案）",
+      "expected": {
+        "staleWrites": 0
+      },
+      "observed": {
+        "staleWrites": 0
+      },
+      "status": "supported"
+    },
+    {
+      "id": "A2",
+      "check": "回执不明时保留待核对状态，不盲目重复写入",
+      "expected": {
+        "calls": 1,
+        "status": "outcome_unknown"
+      },
+      "observed": {
+        "calls": 1,
+        "status": "outcome_unknown"
+      },
+      "status": "supported"
+    }
+  ]
+}

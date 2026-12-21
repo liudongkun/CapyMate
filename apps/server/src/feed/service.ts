@@ -234,6 +234,7 @@ export class FeedService {
         ? "partial"
         : "ok";
     const at = now.toISOString();
+    let newlyAdded: FeedItem[] = [];
     const saved = await this.mutate(owner, (state) => {
       if (state.subscriptionVersion !== snapshot.subscriptionVersion) return;
       const candidates = searches.flatMap((search, index) =>
@@ -260,6 +261,7 @@ export class FeedService {
         added.push(item);
         if (added.length === 5) break;
       }
+      newlyAdded = added;
       const items = [...added, ...state.items];
       const kept = new Set(items.filter((item) => item.saved).map((item) => item.id));
       for (const item of items) {
@@ -279,6 +281,11 @@ export class FeedService {
     });
     if (saved.subscriptionVersion !== snapshot.subscriptionVersion || saved.lastRun?.at !== at)
       return { status: "succeeded", result: "Feed settings changed during discovery." };
+    if (newlyAdded.length > 0) {
+      await this.agent.proactive
+        .onFeedItemsDiscovered(owner, newlyAdded, now.getTime())
+        .catch(() => undefined);
+    }
     if (outcome === "failed")
       throw new Error("Discovery could not reach public search. Try refreshing again.");
     return {

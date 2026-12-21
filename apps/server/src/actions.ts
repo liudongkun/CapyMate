@@ -31,6 +31,7 @@ interface Options {
   }>;
   verifyGuard?: (owner: string, proposal: ActionProposal) => Promise<GuardCheckResult>;
   reconcile?: (owner: string, proposal: ActionProposal) => Promise<ActionReconciliation>;
+  onExecuted?: (owner: string, proposal: ActionProposal) => Promise<void>;
   connected: (owner: string) => Promise<boolean>;
   connection?: (owner: string) => Promise<{ id: string; account: string } | null>;
   now?: () => number;
@@ -235,6 +236,9 @@ export class ActionService {
     }
     await this.db.put(owner, "actions", finished);
     await this.record(owner, finished, finished.result ?? finished.error ?? finished.status);
+    if (finished.status === "succeeded" && this.options.onExecuted) {
+      await this.options.onExecuted(owner, finished).catch(() => undefined);
+    }
     return finished;
   }
 

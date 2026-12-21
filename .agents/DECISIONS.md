@@ -62,3 +62,11 @@
 ## D014 · 2026-12-21 · 采用 Prefix-Stable 布局实现每轮时间感知并保护 KV Cache
 
 为解决多轮跨天对话缺乏时间锚点、同时避免每轮变动时钟和动态召回记忆击穿 LLM 前缀缓存（Prompt Caching），将 `ConversationAgent` 的 `basePrompt` 严格保持 100% 静态（仅包含角色、安全规则、工具定义与客户端透传的静态 `userTimeZone`）；为每条用户消息按 `threadId + messageId` 持久化冻结不可变 `[Sent: ...]` 本地时间戳；仅在最新一条用户消息尾部挂载 `<turn_context data_only="true">` 注入当前本地时间与带 `[YYYY-MM-DD]` 日期标签的预算化记忆。10 轮跨 4 天离线评测将后续轮次前缀缓存命中率从 1.5% 提升至 85.5%。
+
+## D015 · 2026-12-21 · 引入三层长程上下文压缩、Pre-Compaction Flush、隐式记忆门控与 Agent 自编辑工具
+
+对标 Claude Code / OpenClaw / Mem0 / Letta 补齐长会话上下文与记忆闭环：在 `ConversationAgent` 组装记忆与时间戳之前执行三层压缩——先将超出保护尾窗的大体积旧 `tool` 输出按 `owner` 隔离卸载至 `tool-offloads` 并替换为确定性指针（支持 `read_offloaded_output` 可逆回查），再优先复用 `thread-compactions` 冻结摘要锚点以 100% 保护 C1 KV Cache，仅在仍超预算时同步触发 `onPreCompactFlush` 抢救关键偏好入库并推进新锚点；同时在 `RUN_FINISHED` 挂载受 `hasImplicitMemoryCue` 门控与 `turnKey` 幂等保护的静默隐式记忆挖掘，并开放受 T3 `local_write` 策略约束的 `update_memory` / `forget_memory` 自编辑工具。24 轮压测将上下文从 16,801 压缩至 966 tokens（-94.3%），早期 4 条偏好留存由 0% 提升至 100%，压缩后下一轮前缀重合度保持 100%。
+
+## D016 · 2026-12-21 · Fail-Closed 自然语言面试抽取、四源内部事件总线联动与签名 Webhook 外推
+
+为关闭 B1 基线最后 1 个缺口（N1）并打通真正的端到端主动管家闭环：① 在 `interviews/natural.ts` 中严格区分结构化模板邮件与自由文本邮件，仅在公司、轮次、操作、绝对日期时间范围与合法 IANA 时区全部明确时自动入账（无编号同线程邮件按 `(from, threadId, company, round)` 生成稳定引用 `NL-<hash>`），模糊/非法邮件一律落入 `book.issues` 并附带 `candidate` 预填草稿，提供 `/api/interviews/issues/:id/confirm` 人工转正，B1 基线达成 10/10（0 gaps）；② 将 `InterviewService`、`FeedService`、`Monitor` 与 `ActionService`（`onExecuted`）四大内部事件源自动接入 `ProactiveService`，复用与 `poll()` 相同的 SHA-256 `fingerprint` 避免重复触发；③ 新增 `china-webhook.ts` 与 `ProactiveDeliveryService`，支持飞书/企业微信/钉钉/通用 Webhook 实时外推，统一落实 HMAC 签名、`vault.ts` AES-256-GCM 加密存储、SSRF 防护、Quiet Hours 静默时段与高危冲突（`importance >= 0.9`）突破及故障隔离。

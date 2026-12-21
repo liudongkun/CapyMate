@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { AgentTask } from "../../../../packages/domain/src/agent.ts";
 import type { FeedItem } from "../../../../packages/domain/src/feed.ts";
+import type { ActionProposal, Mail } from "../../../../packages/domain/src/index.ts";
 import type { AgentMemory } from "../../../../packages/domain/src/memory.ts";
 import {
   type ProactiveDecisionLevel,
@@ -16,11 +17,13 @@ import type { AgentService } from "../engine/service.ts";
 import type { TaskContext } from "../engine/worker.ts";
 import { AppError } from "../errors.ts";
 import { backgroundFailure } from "../log.ts";
+import { ProactiveDeliveryService } from "./delivery.ts";
 import {
   calendarSnapshotFromEvents,
   diffCalendarEvents,
   diffFeedEvents,
   diffMailEvents,
+  eventHash,
   normalizePushedEvent,
 } from "./sensors.ts";
 import { evaluateProactiveEvent } from "./triage.ts";
@@ -32,7 +35,11 @@ const digestHash = (value: string) => createHash("sha256").update(value).digest(
 const proactiveTaskId = digestHash("task:proactive-loop");
 
 export class ProactiveService {
-  constructor(private readonly agent: AgentService) {}
+  readonly delivery: ProactiveDeliveryService;
+
+  constructor(private readonly agent: AgentService) {
+    this.delivery = new ProactiveDeliveryService(agent.db, agent.config);
+  }
 
   private async state(owner: string): Promise<ProactiveLoopState> {
     const empty: ProactiveLoopState = {
@@ -76,10 +83,11 @@ export class ProactiveService {
   }
 
   async status(owner: string) {
-    const [loopState, dispatches, task] = await Promise.all([
+    const [loopState, dispatches, task, deliveryStatus] = await Promise.all([
       this.state(owner),
       this.agent.db.list<ProactiveDispatchRecord>(owner, dispatchCollection),
       this.agent.db.get<AgentTask>(owner, "tasks", proactiveTaskId),
+      this.delivery.listChannels(owner),
     ]);
     const byDecision: Record<ProactiveDecisionLevel, number> = {
       ignore: 0,
@@ -103,6 +111,8 @@ export class ProactiveService {
         byDecision,
       },
       recentDispatches: dispatches.slice(0, 30),
+      channels: deliveryStatus.channels,
+      recentDeliveries: deliveryStatus.recentDeliveries,
     };
   }
 
@@ -317,6 +327,31 @@ export class ProactiveService {
         (await this.agent.db.insertIfAbsent(owner, dispatchCollection, record)) ??
         (await this.agent.db.get<ProactiveDispatchRecord>(owner, dispatchCollection, dispatchId)) ??
         record;
+
+      // Best-effort out-of-band webhook delivery (Feishu / WeCom / DingTalk / Generic)
+      // for notify and act_plan decisions; strictly deduped & fault-isolated.
+      if (triage.decision === "notify" || triage.decision === "act_plan") {
+        await this.delivery
+          .deliver(
+            owner,
+            {
+              title: event.title,
+              summary: event.summary,
+              decision: triage.decision,
+              importance: triage.importance,
+              source: event.source,
+              reasons: triage.reasons,
+              conflicts: triage.conflicts,
+              actionId,
+              taskId,
+              occurredAt: event.occurredAt,
+            },
+            event.fingerprint,
+            now,
+          )
+          .catch(() => undefined);
+      }
+
       results.push(saved);
       newFingerprints.push(event.fingerprint);
     }
@@ -407,8 +442,122 @@ export class ProactiveService {
     const body = items
       .map((item, idx) => `${idx + 1}. [${item.source}] ${item.title} — ${item.summary}`)
       .join("\n");
-    await this.agent.notify(owner, `主动感知摘要（${items.length} 条）`, body, undefined, key);
+    const title = `主动感知摘要（${items.length} 条）`;
+    await this.agent.notify(owner, title, body, undefined, key);
+    const maxImportance = Math.max(...items.map((i) => i.importance), 0.4);
+    await this.delivery
+      .deliver(
+        owner,
+        {
+          title,
+          summary: body,
+          decision: "digest",
+          importance: maxImportance,
+          source: "digest",
+          reasons: [`汇总 ${items.length} 条中低优先级动态，避免频繁打扰`],
+        },
+        key,
+        now,
+      )
+      .catch(() => undefined);
     await this.mutateState(owner, () => ({ digestQueue: [] }));
     return { flushed: items.length, notificationId: digestHash(key) };
+  }
+
+  /** Internal event bus hook: emit newly ingested interview mails into the Proactive Loop. */
+  async onInterviewMailsIngested(owner: string, mails: readonly Mail[], now = Date.now()) {
+    if (!mails.length) return [];
+    const { events } = diffMailEvents([], mails, now);
+    const pushed = events.map((event) => ({ ...event, trigger: "event_push" as const }));
+    return this.ingestEvents(owner, pushed, now);
+  }
+
+  /** Internal event bus hook: emit newly discovered feed items into the Proactive Loop. */
+  async onFeedItemsDiscovered(owner: string, items: readonly FeedItem[], now = Date.now()) {
+    if (!items.length) return [];
+    const { events } = diffFeedEvents([], items, now);
+    const pushed = events.map((event) => ({ ...event, trigger: "event_push" as const }));
+    return this.ingestEvents(owner, pushed, now);
+  }
+
+  /** Internal event bus hook: emit meaningful web monitor changes into the Proactive Loop. */
+  async onMonitorChanged(
+    owner: string,
+    params: { monitorId: string; title: string; url: string; summary: string; key: string },
+    now = Date.now(),
+  ) {
+    const receivedAt = new Date(now).toISOString();
+    const fingerprint = eventHash(`monitor.changed:${params.key}`);
+    const event: ProactiveEvent = {
+      id: fingerprint.slice(0, 24),
+      source: "monitor",
+      type: "monitor.changed",
+      trigger: "event_push",
+      fingerprint,
+      title: `监控变更：${params.title}`,
+      summary: `${params.url} · ${params.summary}`.slice(0, 400),
+      occurredAt: receivedAt,
+      receivedAt,
+      payload: {
+        monitorId: params.monitorId,
+        url: params.url,
+      },
+    };
+    return this.ingestEvents(owner, [event], now);
+  }
+
+  /** Internal event bus hook: emit approved calendar writes into the Proactive Loop for conflict checks. */
+  async onCalendarActionExecuted(owner: string, proposal: ActionProposal, now = Date.now()) {
+    if (
+      proposal.status !== "succeeded" ||
+      !["calendar.create", "calendar.update", "calendar.delete"].includes(proposal.kind)
+    ) {
+      return [];
+    }
+    const receivedAt = new Date(now).toISOString();
+    const type =
+      proposal.kind === "calendar.create"
+        ? "calendar.created"
+        : proposal.kind === "calendar.update"
+          ? "calendar.updated"
+          : "calendar.deleted";
+    const data = proposal.data as Record<string, unknown>;
+    const start = typeof data.start === "string" ? data.start : undefined;
+    const end = typeof data.end === "string" ? data.end : undefined;
+    const eventTitle = typeof data.title === "string" ? data.title : proposal.title;
+    let eventId = typeof data.eventId === "string" ? data.eventId : undefined;
+    if (!eventId && proposal.kind === "calendar.create" && start && end) {
+      // Resolve the created event's ID so conflict detection never flags the new event against itself.
+      const events = await this.agent.workspace.events(owner).catch(() => []);
+      eventId = events.find(
+        (ev) => ev.title === eventTitle && ev.start === start && ev.end === end,
+      )?.id;
+    }
+    const fingerprint = eventHash(`calendar.action:${proposal.id}:${proposal.hash}`);
+    const event: ProactiveEvent = {
+      id: fingerprint.slice(0, 24),
+      source: "calendar",
+      type,
+      trigger: "event_push",
+      fingerprint,
+      title:
+        type === "calendar.created"
+          ? `日程已创建：${eventTitle}`
+          : type === "calendar.updated"
+            ? `日程已更新：${eventTitle}`
+            : `日程已删除：${eventTitle}`,
+      summary: start && end ? `${start} ~ ${end}` : (proposal.result ?? proposal.title),
+      occurredAt: start?.includes("T") ? start : receivedAt,
+      receivedAt,
+      payload: {
+        actionId: proposal.id,
+        eventId,
+        eventTitle,
+        start,
+        end,
+        timeZone: typeof data.timeZone === "string" ? data.timeZone : undefined,
+      },
+    };
+    return this.ingestEvents(owner, [event], now);
   }
 }
