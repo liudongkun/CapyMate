@@ -9,12 +9,15 @@
 | T1 | 跨邮件关联同一场面试，处理改期和取消 | Codex | 完成 | packages/domain/、apps/server/src/interviews/、现有任务入口、apps/mobile/、tests/interviews.test.ts | 同公司两场面试仅更新正确的一场，重复和乱序通知有正确结果，旧提醒失效 |
 | T2 | 偏好范围与有效上下文 | Antigravity | 完成 | packages/domain/src/memory.ts、apps/server/src/memory/、engine/model.ts、engine/conversation.ts、interviews/、tests/memory.test.ts、tests/evals/memory-context-eval.ts | 这次与以后产生不同结果，改期保留当次例外（B1 M1–M4 全过），留出集 8/8 正确，50 条记忆库 Token 下降 87.6% 且过期泄露为 0 |
 | T3 | 事项版本审批与外部写入恢复 | Antigravity | 完成 | packages/domain/src/governance.ts、apps/server/src/governance/、apps/server/src/actions.ts、workspace.ts、interviews/service.ts、app.ts、tests/governance.test.ts、tests/evals/governance-eval.ts | 权限四级策略、旧审批自动失效与 409 拦截（B1 A1 通过，9/10）、outcome_unknown 只读核对恢复（0 重复写）、治理评测 8/8 通过 |
+| P1 | Proactive Agent Loop 架构改造（双触发感知 + 统一事件 + 记忆裁决） | Antigravity | 完成 | packages/domain/src/proactive.ts、apps/server/src/proactive/、engine/service.ts、app.ts、tests/proactive.test.ts、tests/evals/proactive-loop-eval.ts | 统一邮件/动态/日程事件，支持 Push+租约 Pull 双触发、记忆驱动 4 级分流与冲突检测、100% 经 T3 审批门禁，评测 5/5 召回与 64.3% 降噪 |
 | T4 | 固定时间的面试事件回放（首版） | Codex | 完成 | tests/interviews.test.ts | 邀请、改期、重复、乱序、多轮与取消及 API/Worker/重启验证；成本、模型抽取正确率等完整评测留待后续 |
 | B1 | 测试当前个人管家能力缺口，确定二开优先级 | Codex | 完成 | tests/evals/、docs/、交接文件 | 10 个独立 sample 探针：5 项符合目标，5 项暴露缺口；未修改生产功能，结论与边界见基线报告 |
 
 T0 完成后推进 T1，从第一条事件序列开始配套 T4。随后完成 T2、T3。T4 的具体文件名由实现者按现有测试结构确定。
 
 ## 已完成
+
+P1 · 2026-12-21，Antigravity 在 `liudongkun/seahare` 完成 Proactive Agent Loop 架构改造并释放负责人。构建 Event-Driven Push + TaskWorker 租约 Pull 双触发循环，统一邮件/自媒体动态/日程变化事件模型，接入 T2 分层记忆与冲突检测做 4 级决策分流，高风险规划强制经 T3 权限门禁。42 项测试与类型检查通过，14 事件流评测关键召回 100%、即时打扰降 64.3%、重复与越权直写均为 0。复盘见 `docs/INTERVIEW_PREP_LOG.zh-CN.md`。
 
 T3 · 2026-12-21，Antigravity 在 `liudongkun/seahare` 完成权限治理增量并释放负责人。新增四级工具权限策略表、跨模块业务资源版本守护（自动绑定 + 改期失效 + 放行前实时 409 拦截）以及 `outcome_unknown` 外部写入只读核对恢复闭环。64 项测试通过，B1 基线由 8/10 升至 9/10（A1 通过），治理专项评测 8/8 通过。复盘见 `docs/INTERVIEW_PREP_LOG.zh-CN.md`。
 

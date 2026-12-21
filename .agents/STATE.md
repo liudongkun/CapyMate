@@ -2,6 +2,22 @@
 
 最近核对日期为 2026-12-21，核对者 Antigravity。本文件用于多 Agent 与用户轮流接手，每完成一个可验证步骤后更新。
 
+## 最新交接：P1 Proactive Agent Loop 架构改造（双触发感知、统一事件、记忆裁决与安全派发）
+
+- 基于 `liudongkun/seahare` 的 `6ee4eba`（T3）完成 Proactive Agent Loop 架构改造，全部改动留待确认提交。
+- 新增 `packages/domain/src/proactive.ts`（`ProactiveEvent`、`ProactiveTriageResult`、`ProactiveDispatchRecord`、`ProactiveLoopState` 等）并在 `agent.ts` 新增 `proactive` 任务类型。
+- 新增 `apps/server/src/proactive/`：
+  - `sensors.ts`：统一邮件、自媒体/发现动态、日历增删改差分传感器及实时推入标准化，共用 `fingerprint` 去重空间。
+  - `triage.ts`：接入 T2 `MemoryService`（画像相关性、`schedule.no_meeting_before_hour`、`interview.reminder_lead_minutes`）+ 日历重叠冲突检测 + 营销噪声降权，输出 4 级决策（`ignore / digest / notify / act_plan`）。
+  - `service.ts` & `routes.ts`：实现 Event-Driven Push（`POST /api/proactive/events`）+ TaskWorker 租约周期 Pull（`POST /api/proactive/schedule` / `poll` / `digest/flush` / `status`），所有外部副作用规划 100% 经 T3 `ActionService.propose` 生成带 `resourceGuard` 的待审提案。
+- 接入 `apps/server/src/engine/service.ts`（`maintain()` 自动调度 + `execute()` 运行 `proactive` 租约任务）与 `apps/server/src/app.ts`（挂载 `/api/proactive`）。
+- 验证与评测证据：
+  - `pnpm.cmd typecheck` 与改动源码 Biome 检查通过。
+  - `node --import tsx --import ./tests/setup.ts --test tests/proactive.test.ts tests/governance.test.ts tests/memory.test.ts tests/interviews.test.ts tests/feed.test.ts`：**42 / 42 通过**。
+  - Proactive Loop 多源事件流评测 `tests/evals/proactive-loop-eval.ts`（快照见 `docs/evals/proactive-loop-eval-2026-12-21.json`）：14 条混合流事件 Push 均延 **14.29 ms**、关键事件召回 **5/5 (100%)**、低优噪声抑制 **9/9 (100%)**、即时打扰降 **64.3%**、重放重复动作 **0**、越权外部直写 **0**。
+- 面试复盘手册已追加「记录 03 · Proactive Agent Loop 架构改造」并同步更新总览：`docs/INTERVIEW_PREP_LOG.zh-CN.md`。
+- 边界与下一步：三大简历核心模块（Proactive Agent、Memory & Context Engineering、权限治理）已全部贯通闭环；后续按需可补国内互联网服务适配器（如 IMAP 国内邮箱）或 N1 自由文本邮件抽取。本轮收工后释放负责人。
+
 ## 最新交接：T3 权限治理、业务资源版本校验与外部写入核对恢复
 
 - 基于 `liudongkun/seahare` 的 `3a235a9`（T2）完成 T3 权限治理增量，全部改动留待确认提交。

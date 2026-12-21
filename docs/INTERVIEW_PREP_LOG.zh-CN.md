@@ -10,10 +10,10 @@
 2. **L2 · 双轨 Agent 编排层（`apps/server/src/engine/`）**：
    - **同步对话轨（`ConversationAgent`）**：面向低延迟多轮聊天，按 800 Token 预算注入分层记忆，仅提供只读工具与 `delegate_task` 委派，**严禁在对话轮次直接执行高风险外部写入**。
    - **异步后台轨（`TaskWorker` + `executeModelTask`）**：基于数据库租约（Lease）、Checkpoint 断点与重试/恢复机制驱动长期/周期任务，按 1200 Token 预算注入分层记忆，遇外部写入暂停等待人工审批。
-3. **L3 · 核心智能与治理中台（个人核心二开阵地）**：
+3. **L3 · 核心智能与治理中台（个人核心二开阵地，三大模块已全部贯通闭环）**：
    - **Memory & Context Engineering**（`apps/server/src/memory/`，✅ 已完成 T2）：三层记忆、LLM+规则提取、冲突演进链、混合语义召回、分层时间衰减、两阶段 Token 预算。
-   - **Proactive Agent 主动感知与调度**（`interviews/`、`feed/`、`monitors`）：将外部变化收敛为统一事件、结合用户偏好评估重要性并规划任务/提醒（待统一事件层与 N1 自然语言邮件抽取）。
-   - **权限治理与安全审批**（`actions.ts`）：读写工具分级、人工确认放行、参数 Hash 绑定、幂等防重、业务资源版本校验与回执丢失恢复（待补齐 T3 个人增量）。
+   - **Proactive Agent 主动感知与调度**（`apps/server/src/proactive/`，✅ 已完成 P1）：事件驱动与周期调度双触发 Loop，将邮件、自媒体/兴趣动态、日程变化统一为 `ProactiveEvent`，结合三层记忆与日历冲突判断重要性（4 级分流），主动规划持久化任务或安全提交审批提案。
+   - **权限治理与安全审批**（`apps/server/src/governance/` + `actions.ts`，✅ 已完成 T3）：四级工具权限策略表、参数 Hash 绑定、跨模块业务资源版本守护与双重失效门禁、`outcome_unknown` 只读外部对账恢复。
 4. **L4 · 状态存储与隔离沙箱（`db.ts`、`apps/worker`、`apps/computer`）**：PGlite / PostgreSQL 统一 JSONB 存储 + `owner` 多租户隔离 + `compareAndSwap` 原子乐观锁；Playwright 浏览器、无外网 Linux 终端、无同源权限 iframe 沙箱。
 5. **L5 · 模型网关与外部连接器（`tanstack-agent.ts`、`packages/integrations/`）**：统一 `provider/model` 路由（兼容 OpenAI / Anthropic / Gemini 及 DeepSeek 等 Chat Completions 网关与 `/embeddings`），外部邮箱/日历/检索连接器及可选本土化适配器。
 
@@ -208,5 +208,96 @@
 4. **Q：你们这套权限治理里，哪些是上游 OpenFuse 自带的，哪些是你自己设计的？**  
    **A**：上游自带了外部写入必须走 `ActionProposal` 确认、参数 SHA-256 Hash 绑定、`claim()` 原子幂等抢占和 `outcome_unknown` 状态；我的增量集中在三块：① 声明式四级权限策略表与执行面守卫（`read_only / local_write / external_write / destructive`）；② 跨模块业务资源版本绑定与双重失效门禁（补齐 `calendar.create` 和 `sample` 模式版本校验，使 A1 过期写入从 1 降为 0）；③ `outcome_unknown` 只读外部对账恢复闭环（解除不确定状态死锁）。
 
-5. **Q：这套治理机制还有哪些现实边界？**  
+5. **Q：这套治理机制还有哪些现实边界？**
    **A**：① 对于没有外部唯一幂等键的 `email.send` 对账，目前通过 `subject + to + 时间窗` 匹配，如果用户一分钟内向同一收件人发过两封同主题邮件可能产生歧义（真实生产可在自定义头或消息体注记关联追踪号优化）；② `live` 模式 Google Calendar 对账已复用 `eventsPage` 接口，但尚需真实 Google 账号完成线上端到端验证。
+
+---
+
+## 记录 03 · 2026-12-21 · Proactive Agent Loop 架构改造（双触发感知、统一事件、记忆驱动裁决与安全派发）
+
+### 1. 业务背景与改造前痛点（Why）
+
+此前系统虽然已有零散的后台任务（面试定时扫邮件、发现定时搜话题、页面定时监控），但在架构上仍是**孤立的硬编码轮询**，存在 4 个明显局限：
+1. **缺少统一事件模型与 Loop 抽象**：邮件、自媒体/发现动态、日程变化彼此割裂，且**日程变化感知（新增/改期/删除/冲突）完全缺失**。
+2. **只有被动周期轮询，缺少事件驱动唤醒**：新事件到达后只能傻等下一个轮询周期，无法实时响应。
+3. **无记忆感知的重要性裁决与防打扰机制**：缺乏结合用户画像（如“早 10 点前不排会”“长期关注 LLM Agent”）和日历重叠冲突的综合评估，容易造成“该提醒的漏掉、不该打扰的狂弹通知（提醒疲劳）”。
+4. **三大中台未串成闭环**：感知层没有直接消费 T2 分层记忆，也没有将主动规划出的高风险外部写入统一导入 T3 权限治理门禁。
+
+---
+
+### 2. 上游底座 vs 个人增量边界（面试必清）
+
+| 维度 | 上游 OpenFuse 原生已有 | 本次个人二开增量（Proactive Loop） |
+| --- | --- | --- |
+| 持久化调度与租约 | `TaskWorker` 数据库租约（`leaseId / leaseUntil`）、心跳续期、重试与崩溃恢复 | 新增 `kind: "proactive"` 持久化感知任务与 `ProactiveLoopState`（`revision` CAS + 多源游标/日历快照持久化），通过 `maintain()` 自动调度到期感知周期 |
+| 外部感知 | 分散的邮件查询、网页 diff 监控 | 新增统一 `ProactiveEvent` 模型（[proactive.ts](../packages/domain/src/proactive.ts)）与三源差分传感器（[sensors.ts](../apps/server/src/proactive/sensors.ts)）：`mail`（新邮件/面试变更）、`feed`（自媒体/订阅动态）、`calendar`（基于事件版本指纹的增/改/删差分） |
+| 触发机制 | 纯周期轮询 | 改造为 **Event-Driven Push（`POST /api/proactive/events` 实时推入）+ Scheduled Pull（`TaskWorker` 租约定时差分拉取）双触发**，共享统一 `fingerprint` 幂等去重空间 |
+| 重要性评估与规划 | 静态规则建议（`refreshIdeas`） | 新增记忆驱动评估引擎（[triage.ts](../apps/server/src/proactive/triage.ts)）：接入 T2 `MemoryService`（画像相关性 + `schedule.no_meeting_before_hour` 约束 + `interview.reminder_lead_minutes`）+ 日程重叠冲突检测 + 时间紧迫度，输出 4 级决策（`ignore / digest / notify / act_plan`） |
+| 安全执行闭环 | 无主动 Loop 到审批门禁的联动 | [service.ts](../apps/server/src/proactive/service.ts) 将 `act_plan` 分流为「委派持久化后台任务（TaskWorker）」或「经 T3 `ActionService.propose` 生成带 `resourceGuard` 的待审提案」，**0 越权直写** |
+
+---
+
+### 3. 核心架构：四阶段 Proactive Agent Loop
+
+```
+[Dual Trigger: Event Push / TaskWorker Leased Pull]
+                       │
+                       ▼
+  1. Perceive & Normalize（sensors.ts）
+     • Mail / Feed / Calendar 差分 -> 统一 ProactiveEvent
+     • 规范化 SHA-256 fingerprint（Push 与 Pull 共用去重键）
+                       │
+                       ▼
+  2. Context-Aware Triage（triage.ts · 接入 T2 Memory）
+     • 召回用户 Profile / Episodic / TaskState
+     • 检测日历时间重叠 + 早间免排会约束 + 紧迫度 + 营销降噪
+     • 计算 importance (0..1) -> ignore | digest | notify | act_plan
+                       │
+                       ▼
+  3. Safe Plan & Dispatch（service.ts · 接入 T3 Governance）
+     • ignore   -> 静默归档（防提醒疲劳）
+     • digest   -> 写入 digestQueue，支持合并一键汇总
+     • notify   -> 幂等站内主动提醒（附完整推理依据）
+     • act_plan -> 委派 TaskWorker 持久任务 / 经 T3 门禁生成 ActionProposal
+                       │
+                       ▼
+  4. Durable Commit（db.ts CAS）
+     • 持久化 dispatch 记录（insertIfAbsent 幂等）+ 更新游标与日历快照
+```
+
+---
+
+### 4. 量化评测与验证结果
+
+复现命令：`node --import tsx --import ./tests/setup.ts tests/evals/proactive-loop-eval.ts`  
+完整快照见 [proactive-loop-eval-2026-12-21.json](./evals/proactive-loop-eval-2026-12-21.json)。
+
+| 指标（14 条混合邮件/自媒体动态/日程事件流） | 传统静态全量提醒基线 | Proactive Loop（本轮） |
+| --- | --- | --- |
+| **事件驱动响应延迟** | 轮询周期等待（60s – 15min） | **14.29 ms / 事件**（实时 Push） |
+| **高优关键事件召回率**（改期/冲突/违背画像/强相关动态/取消） | 5 / 5（淹没在噪声中） | **5 / 5（100%）** |
+| **低优与营销噪声抑制率** | 0%（9 条噪声全部打扰） | **9 / 9（100%，归入 ignore/digest）** |
+| **即时打扰次数降幅** | 14 次 | **5 次（-64.3%）** |
+| **重复事件重放产生重复动作数** | — | **0**（fingerprint 幂等拦截） |
+| **绕过 T3 审批门禁的外部直写次数** | — | **0**（面试改期自动生成带 `resourceGuard` 的 `awaiting_review` 提案） |
+
+工程回归：`pnpm.cmd typecheck`、Biome 检查以及 `proactive / governance / memory / interviews / feed` 共 **42 / 42 项测试全部通过**。
+
+---
+
+### 5. 高频面试深挖 Q&A
+
+1. **Q：你们的 Proactive Agent 对 Agent Loop 具体做了什么改造？和普通定时脚本有什么本质区别？**
+   **A**：核心区别有三点：① **双触发统一循环**：把实时事件推入（Event-Driven Push）与租约周期差分拉取（Scheduled Pull）收敛到同一条 `Perceive → Triage → Plan → Safe Dispatch` Loop，共用 `fingerprint` 去重；② **上下文驱动的动态裁决**：普通定时脚本只做死板规则匹配，我们的 Triage 阶段直接消费 T2 分层记忆（长期画像、实体例外、活跃任务）与日历冲突状态，把事件动态分流为 `ignore / digest / notify / act_plan`；③ **可靠执行与安全护栏**：长期规划任务交给带租约的 `TaskWorker`，涉及外部副作用的计划强制走 T3 权限门禁生成待审提案。
+
+2. **Q：事件驱动（Push）和周期调度（Pull）同时存在时，怎么防止同一条邮件或日程变化触发两次？**
+   **A**：两层幂等保障：① `sensors.ts` 与 `normalizePushedEvent` 对同一业务变化生成确定性 `fingerprint`（如事件类型 + 资源 ID + 内容版本指纹）；② `ProactiveService.ingestEvents()` 将派发记录主键设为 `fingerprint` 并通过 `db.insertIfAbsent` 原子写入，同时创建通知、后台任务、审批提案全部携带以 `fingerprint` 派生的 `idempotencyKey`，即使 Push 和 Pull 并发同时撞上也保证 **0 重复提醒、0 重复任务、0 重复提案**。
+
+3. **Q：主动 Agent 最容易被人吐槽“太吵（提醒疲劳）”，你们怎么控制的？**
+   **A**：我们引入了 4 级决策分流而非二元“提醒/不提醒”：营销促销或无关动态直接 `ignore` 静默；普通通知进入 `digestQueue` 合并成单条摘要按需汇总（`POST /api/proactive/digest/flush`）；只有高紧迫、命中用户关注画像、或触发日程重叠/早间免排会约束的事件，才会即时 `notify` 或 `act_plan` 主动规划。离线 14 条混合流实测即时打扰下降 **64.3%**，同时关键事件召回保持 **100%**。
+
+4. **Q：主动规划出需要写日历或发邮件的动作时，如何保证不会越权误操作？**
+   **A**：Proactive Loop 在权限设计上只具备 `read_only` 感知与 `local_write` 规划能力，**绝不直接调用外部写接口**。当判定需要同步面试改期到日历时，它只调用 T3 的 `ActionService.propose` 生成处于 `awaiting_review` 状态、自动绑定面试版本 `resourceGuard` 的审批提案并通知用户确认；即便在用户确认前 HR 再次发来新改期，T3 的双重版本失效门禁也会自动作废旧提案。
+
+5. **Q：这套 Proactive Loop 目前的边界是什么？下一步怎么演进？**
+   **A**：① 当前 Triage 评分采用“记忆语义召回 + 规则特征”的确定性可解释打分，保证低延迟（~14ms）和可复现评测；对极复杂的跨多封长邮件意图推理，后续可在高不确定区间（如 `0.45..0.75` 灰区）按需调用轻量 LLM 二次复核（Tiered Routing，控制成本）；② 尚未接入真实外部 Webhook（如 Gmail Pub/Sub Push 回调）及国内服务数据源（IMAP / 国内内容源），后续直接适配 `POST /api/proactive/events` 即可无侵入接入。

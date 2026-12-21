@@ -237,3 +237,26 @@ export type {
   ResolvedPreference,
   ScoredMemory,
 } from "./memory.ts";
+export type {
+  CalendarSnapshotEntry,
+  ProactiveDecisionLevel,
+  ProactiveDigestItem,
+  ProactiveDispatchRecord,
+  ProactiveEvent,
+  ProactiveEventSource,
+  ProactiveEventType,
+  ProactiveLoopState,
+  ProactivePlannedAction,
+  ProactiveScheduleInput,
+  ProactiveTriageResult,
+  ProactiveTrigger,
+  PushProactiveEventInput,
+} from "./proactive.ts";
+export {
+  proactiveDecisionLevelSchema,
+  proactiveEventSourceSchema,
+  proactiveEventTypeSchema,
+  proactiveScheduleSchema,
+  proactiveTriggerSchema,
+  pushProactiveEventSchema,
+} from "./proactive.ts";

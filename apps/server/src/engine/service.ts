@@ -33,6 +33,7 @@ import type { Files } from "../files.ts";
 import { InterviewService } from "../interviews/service.ts";
 import { backgroundFailure } from "../log.ts";
 import { MemoryService } from "../memory/service.ts";
+import { ProactiveService } from "../proactive/service.ts";
 import { SearchService } from "../search.ts";
 import { SpacesService } from "../spaces/service.ts";
 import type { WorkspaceService } from "../workspace.ts";
@@ -59,6 +60,7 @@ export class AgentService {
   readonly interviews: InterviewService;
   readonly spaces: SpacesService;
   readonly feed: FeedService;
+  readonly proactive: ProactiveService;
   private maintenance?: ReturnType<typeof setInterval>;
   private refreshing = false;
   constructor(
@@ -75,6 +77,7 @@ export class AgentService {
     this.interviews = new InterviewService(db, workspace);
     this.spaces = new SpacesService(db);
     this.feed = new FeedService(this);
+    this.proactive = new ProactiveService(this);
     this.worker = new TaskWorker(db, (owner, task, context) => this.execute(owner, task, context), {
       settled: (owner, task) => this.publishOutcome(owner, task),
     });
@@ -120,6 +123,7 @@ export class AgentService {
     this.refreshing = true;
     try {
       await this.feed.scheduleDue();
+      await this.proactive.scheduleDue();
       // Recover publications if the process exited after committing an outcome.
       for (const { owner, value } of await this.db.scan<AgentTask>("tasks"))
         await this.publishOutcome(owner, value);
@@ -240,36 +244,42 @@ export class AgentService {
     )
       throw new AppError("Finish or cancel some tasks before adding more", 409);
     const titles =
-      input.kind === "feed"
-        ? ["Discover updates"]
-        : input.kind === "interview"
-          ? [
-              "Read interview mail",
-              "Reconcile arrangements and evidence",
-              "Update interview reminders",
-            ]
-          : input.kind === "document"
+      input.kind === "proactive"
+        ? [
+            "Sense mail, feed and calendar changes",
+            "Score importance with personal memory",
+            "Dispatch reminders and planned tasks",
+          ]
+        : input.kind === "feed"
+          ? ["Discover updates"]
+          : input.kind === "interview"
             ? [
-                "Find the source document",
-                "Fill a new copy",
-                "Prepare a reply",
-                "Wait for your decision",
-                "Record the outcome",
+                "Read interview mail",
+                "Reconcile arrangements and evidence",
+                "Update interview reminders",
               ]
-            : input.kind === "monitor"
+            : input.kind === "document"
               ? [
-                  "Check the source",
-                  "Compare with the last observation",
-                  "Report a meaningful change",
+                  "Find the source document",
+                  "Fill a new copy",
+                  "Prepare a reply",
+                  "Wait for your decision",
+                  "Record the outcome",
                 ]
-              : input.kind === "finance"
-                ? ["Validate transactions", "Calculate the summary", "Save your tracker"]
-                : [
-                    "Understand the outcome",
-                    "Plan the work",
-                    "Use connected tools",
-                    "Return a result",
-                  ];
+              : input.kind === "monitor"
+                ? [
+                    "Check the source",
+                    "Compare with the last observation",
+                    "Report a meaningful change",
+                  ]
+                : input.kind === "finance"
+                  ? ["Validate transactions", "Calculate the summary", "Save your tracker"]
+                  : [
+                      "Understand the outcome",
+                      "Plan the work",
+                      "Use connected tools",
+                      "Return a result",
+                    ];
     const task: AgentTask = {
       id,
       title: input.title ?? input.prompt.slice(0, 90),
@@ -876,6 +886,7 @@ export class AgentService {
         );
       else return { status: "waiting_approval" };
     }
+    if (task.kind === "proactive") return this.proactive.run(owner, task, context);
     if (task.kind === "feed") return this.feed.run(owner, task, context);
     if (task.kind === "interview") {
       await context.guard();

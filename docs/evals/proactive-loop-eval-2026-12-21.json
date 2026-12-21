@@ -1,0 +1,164 @@
+{
+  "evaluation": "Proactive Agent Loop 离线多源事件流对照评测",
+  "clock": "2026-11-23T04:00:00.000Z",
+  "streamSize": 14,
+  "eventPushBatchLatencyMs": 200.09,
+  "avgEventPushLatencyMs": 14.29,
+  "naiveBaseline": {
+    "immediateInterrupts": 14,
+    "noiseSuppressedPct": 0
+  },
+  "proactiveLoop": {
+    "immediateInterrupts": 5,
+    "interruptReductionPct": 64.3,
+    "criticalRecall": "5/5",
+    "criticalRecallPct": 100,
+    "lowPrioritySuppressed": "9/9",
+    "noiseSuppressedPct": 100,
+    "duplicateActionsCreated": 0,
+    "directExternalWritesBypassingApproval": 0,
+    "governedProposalsCreated": 1
+  },
+  "breakdown": [
+    {
+      "id": "E1",
+      "source": "mail",
+      "type": "mail.interview_change",
+      "importance": 1,
+      "decision": "act_plan",
+      "status": "proposed",
+      "conflicts": 0,
+      "matchedMemories": 1
+    },
+    {
+      "id": "E2",
+      "source": "calendar",
+      "type": "calendar.created",
+      "importance": 0.92,
+      "decision": "act_plan",
+      "status": "planned",
+      "conflicts": 1,
+      "matchedMemories": 1
+    },
+    {
+      "id": "E3",
+      "source": "calendar",
+      "type": "calendar.created",
+      "importance": 0.92,
+      "decision": "act_plan",
+      "status": "planned",
+      "conflicts": 1,
+      "matchedMemories": 1
+    },
+    {
+      "id": "E4",
+      "source": "feed",
+      "type": "feed.discovery",
+      "importance": 0.82,
+      "decision": "act_plan",
+      "status": "planned",
+      "conflicts": 0,
+      "matchedMemories": 1
+    },
+    {
+      "id": "E5",
+      "source": "calendar",
+      "type": "calendar.deleted",
+      "importance": 0.8,
+      "decision": "act_plan",
+      "status": "planned",
+      "conflicts": 0,
+      "matchedMemories": 1
+    },
+    {
+      "id": "E6",
+      "source": "mail",
+      "type": "mail.received",
+      "importance": 0.12,
+      "decision": "ignore",
+      "status": "ignored",
+      "conflicts": 0,
+      "matchedMemories": 0
+    },
+    {
+      "id": "E7",
+      "source": "mail",
+      "type": "mail.received",
+      "importance": 0.12,
+      "decision": "ignore",
+      "status": "ignored",
+      "conflicts": 0,
+      "matchedMemories": 0
+    },
+    {
+      "id": "E8",
+      "source": "mail",
+      "type": "mail.received",
+      "importance": 0.12,
+      "decision": "ignore",
+      "status": "ignored",
+      "conflicts": 0,
+      "matchedMemories": 0
+    },
+    {
+      "id": "E9",
+      "source": "mail",
+      "type": "mail.received",
+      "importance": 0.46,
+      "decision": "digest",
+      "status": "digested",
+      "conflicts": 0,
+      "matchedMemories": 1
+    },
+    {
+      "id": "E10",
+      "source": "feed",
+      "type": "feed.discovery",
+      "importance": 0.34,
+      "decision": "ignore",
+      "status": "ignored",
+      "conflicts": 0,
+      "matchedMemories": 0
+    },
+    {
+      "id": "E11",
+      "source": "feed",
+      "type": "feed.discovery",
+      "importance": 0.34,
+      "decision": "ignore",
+      "status": "ignored",
+      "conflicts": 0,
+      "matchedMemories": 0
+    },
+    {
+      "id": "E12",
+      "source": "feed",
+      "type": "feed.discovery",
+      "importance": 0.34,
+      "decision": "ignore",
+      "status": "ignored",
+      "conflicts": 0,
+      "matchedMemories": 0
+    },
+    {
+      "id": "E13",
+      "source": "feed",
+      "type": "feed.discovery",
+      "importance": 0.34,
+      "decision": "ignore",
+      "status": "ignored",
+      "conflicts": 0,
+      "matchedMemories": 0
+    },
+    {
+      "id": "E14",
+      "source": "mail",
+      "type": "mail.received",
+      "importance": 0.36,
+      "decision": "digest",
+      "status": "digested",
+      "conflicts": 0,
+      "matchedMemories": 0
+    }
+  ]
+}

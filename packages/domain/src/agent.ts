@@ -51,7 +51,7 @@ export interface AgentTask {
   id: string;
   title: string;
   prompt: string;
-  kind: "agent" | "document" | "monitor" | "finance" | "plan" | "interview" | "feed";
+  kind: "agent" | "document" | "monitor" | "finance" | "plan" | "interview" | "feed" | "proactive";
   status: TaskStatus;
   goalId?: string;
   milestoneId?: string;
@@ -154,7 +154,7 @@ export const createTaskSchema = z.object({
   title: z.string().trim().min(1).max(160).optional(),
   prompt: z.string().trim().min(1).max(12000),
   kind: z
-    .enum(["agent", "document", "monitor", "finance", "plan", "interview", "feed"])
+    .enum(["agent", "document", "monitor", "finance", "plan", "interview", "feed", "proactive"])
     .default("agent"),
   goalId: z.string().optional(),
   milestoneId: z.string().min(1).max(200).optional(),

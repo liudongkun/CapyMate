@@ -50,3 +50,7 @@
 ## D011 · 2026-12-21 · 以四级权限策略、业务资源版本守护与只读对账补齐权限治理
 
 在上游 `ActionService` 已有参数 Hash 绑定、原子抢占幂等与 `outcome_unknown` 基础上，新增声明式四级工具权限策略（`read_only / local_write / external_write / destructive`）及运行时校验；引入 `ActionResourceGuard` 并将其纳入 `proposal.hash` 摘要，使高风险日历提案与面试版本或日历内容指纹强绑定，并通过「面试变更主动 CAS 失效 + 审批放行前实时核验（409）」双重门禁消除基线缺口 A1。针对外部写入回执丢失导致的 `outcome_unknown` 死锁，坚持执行路径与恢复路径分离，通过 `POST /api/actions/:id/reconcile` 只读核对外部日历与已发送邮件，已落地直接补回执收敛为 `succeeded`（0 重复写），未截断且确认未落地时安全收敛为 `failed` 解锁重提。
+
+## D012 · 2026-12-21 · 以双触发统一事件 Loop 贯通 Proactive Agent、分层记忆与权限治理
+
+将原本分散在 `service.ts` 中的孤立轮询改造为统一的四阶段 Proactive Agent Loop（`Perceive → Normalize → Context-Aware Triage → Safe Dispatch`）。实时事件推入（`POST /api/proactive/events`）与基于 `TaskWorker` 租约的周期差分拉取（邮件、自媒体/兴趣动态、日历增删改快照差分）共用规范化 `ProactiveEvent` 与 SHA-256 `fingerprint` 幂等去重空间。裁决层直接消费 T2 分层记忆与日历重叠/早间免排会约束，输出 `ignore / digest / notify / act_plan` 四级分流以防止提醒疲劳；主动规划出的外部写入动作强制路由至 T3 `ActionService.propose` 生成带 `resourceGuard` 的待审提案，实现感知、记忆与权限治理三大中台的端到端闭环。

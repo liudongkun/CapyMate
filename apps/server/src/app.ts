@@ -29,6 +29,7 @@ import { GoogleAuth } from "./google-auth.ts";
 import { verifyProposalResourceGuard } from "./governance/guards.ts";
 import { governancePolicySummary } from "./governance/policy.ts";
 import { interviewRoutes } from "./interviews/routes.ts";
+import { proactiveRoutes } from "./proactive/routes.ts";
 import { rateLimit } from "./rate-limit.ts";
 import { spacesRoutes } from "./spaces/routes.ts";
 import { WorkspaceService } from "./workspace.ts";
@@ -177,6 +178,7 @@ export async function createApp(
   app.route("/api/interviews", interviewRoutes(agent));
   app.route("/api/spaces", spacesRoutes(agent.spaces));
   app.route("/api/feed", feedRoutes(agent.feed));
+  app.route("/api/proactive", proactiveRoutes(agent.proactive));
   app.route("/api/computer", computerRoutes(computer, files));
   app.get("/api/calendars", async (c) => c.json(await workspace.calendars(c.get("owner"))));
   app.get("/api/calendar/events", async (c) => {
