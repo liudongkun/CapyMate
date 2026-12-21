@@ -15,6 +15,7 @@ import {
   Play,
   Plus,
   RefreshCw,
+  ShieldCheck,
   Square,
   Target,
   Users,
@@ -1838,6 +1839,12 @@ export function AppsScreen() {
     }
   }
   const shortcuts = [
+    {
+      section: "console" as const,
+      title: "Agent Console",
+      detail: "Memory layers, proactive push, governance and Chinese gateways.",
+      icon: ShieldCheck,
+    },
     {
       section: "spaces" as const,
       title: "Spaces",

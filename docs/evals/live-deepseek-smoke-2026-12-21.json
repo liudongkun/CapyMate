@@ -1,0 +1,68 @@
+{
+  "evaluation": "L3 真实 DeepSeek (deepseek-chat) 实网冒烟与服务端 KV-Cache 命中率实测",
+  "provider": "deepseek",
+  "model": "deepseek-chat",
+  "testedAt": "2026-12-21T11:54:49.668Z",
+  "probe1_liveMemoryExtraction": {
+    "extractionMethod": "llm",
+    "extractedCount": 3,
+    "latencyMs": 1274.4,
+    "resolvedGlobalLeadMinutes": 120,
+    "resolvedEntityLeadMinutes": 30,
+    "resolvedNoMeetingBeforeHour": 10
+  },
+  "probe2_liveContextCompaction": {
+    "method": "llm",
+    "tokensBefore": 2455,
+    "tokensAfter": 206,
+    "tokensSavedPct": 91.6,
+    "toolOutputsCleared": 1,
+    "latencyMs": 837.3,
+    "retainedEntityRef": true,
+    "retainedRescheduledTime": true
+  },
+  "probe3_liveServerKvCacheVerification": {
+    "naiveLayout": {
+      "turn1": {
+        "promptTokens": 1365,
+        "cacheHitTokens": 0,
+        "cacheHitPct": 0,
+        "latencyMs": 89.8
+      },
+      "turn2": {
+        "promptTokens": 1406,
+        "cacheHitTokens": 0,
+        "cacheHitPct": 0,
+        "latencyMs": 97.7
+      },
+      "turn3": {
+        "promptTokens": 1418,
+        "cacheHitTokens": 0,
+        "cacheHitPct": 0,
+        "latencyMs": 88.7
+      }
+    },
+    "c1PrefixStableLayout": {
+      "turn1": {
+        "promptTokens": 1410,
+        "cacheHitTokens": 0,
+        "cacheHitPct": 0,
+        "latencyMs": 78.9
+      },
+      "turn2": {
+        "promptTokens": 1485,
+        "cacheHitTokens": 1152,
+        "cacheHitPct": 77.6,
+        "latencyMs": 87.9,
+        "replyPreview": "星河一面按你的例外设置，提前30分钟提醒即可。"
+      },
+      "turn3": {
+        "promptTokens": 1531,
+        "cacheHitTokens": 1152,
+        "cacheHitPct": 75.2,
+        "latencyMs": 174.4,
+        "replyPreview": "其他公司的新面试按全局默认，提前2小时提醒。"
+      }
+    }
+  }
+}

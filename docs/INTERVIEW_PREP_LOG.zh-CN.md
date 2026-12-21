@@ -6,7 +6,7 @@
 
 ## 总览 · Personal Agent 整体架构（五层 + 双轨编排 + 三大核心中台）
 
-1. **L1 · 多端交互与呈现层（`apps/mobile`）**：React Native / Expo Web，通过 AG-UI（SSE）与 REST API 通信，覆盖中英双语聊天（L1）、面试跟进（T1）、兴趣发现（F1–F3）、创作空间（S1）与人工审批卡片。
+1. **L1 · 多端交互与呈现层（`apps/mobile`）**：React Native / Expo Web，通过 AG-UI（SSE）与 REST API 通信，覆盖中英双语聊天（L1）、面试跟进（T1）、兴趣发现（F1–F3）、创作空间（S1）、人工审批卡片与 **个人管家控制台（W1：`console.tsx`，四页签可视化管理分层记忆与预算模拟器、主动感知与飞书/企微/钉钉推送通道、四级权限策略与只读对账、国产大模型与邮箱网关）**。
 2. **L2 · 双轨 Agent 编排层（`apps/server/src/engine/`）**：
    - **同步对话轨（`ConversationAgent`）**：面向低延迟多轮聊天，按 800 Token 预算注入分层记忆，仅提供只读工具与 `delegate_task` 委派，**严禁在对话轮次直接执行高风险外部写入**。
    - **异步后台轨（`TaskWorker` + `executeModelTask`）**：基于数据库租约（Lease）、Checkpoint 断点与重试/恢复机制驱动长期/周期任务，按 1200 Token 预算注入分层记忆，遇外部写入暂停等待人工审批。
@@ -544,3 +544,47 @@
 
 4. **Q：接入飞书/企业微信/钉钉 Webhook 推送后，如果外部平台超时或返回签名错误，会拖垮 Agent 后台任务吗？你们还做了哪些安全与防打扰设计？**
    **A**：① **故障隔离**：外部投递全部设置 8 秒超时并独立捕获异常写入 `proactive-deliveries` 审计表，绝不影响内部状态机与 `TaskWorker`；同时检测国内平台常见的“HTTP 200 但 JSON `code/errcode != 0`”隐性失败。② **安全**：Webhook 签名密钥用 `vault.ts` AES-256-GCM 加密存库、API 响应强制脱敏 URL Token 且永不回传密钥，并严格校验 SSRF 拦截私网与云元数据地址。③ **防打扰**：支持通道级 `minLevel` 分级与按用户本地 IANA 时区计算的 Quiet Hours（如 23:00–08:00），夜间静默普通通知，但允许 `importance >= 0.9` 的日程冲突/取消突破触达。
+
+---
+
+## 记录 08 · 2026-12-21 · 个人管家可视化控制台（W1）与真实 DeepSeek 实网冒烟及服务端 KV-Cache 实测（L3）
+
+### 1. 业务背景与改造目标（Why）
+
+完成后端全部中台能力（T2 / T3 / P1 / L2 / C1 / C2 / P2）后，针对“面试现场可视化演示”与“生产级真实大模型实证”补齐最后两块关键拼图：
+1. **可视化可观测中台（W1）**：此前分层记忆预算模拟器、Proactive 四级分流统计、飞书/企微/钉钉 Webhook 通道、四级工具权限矩阵、外部回执只读对账及国产模型/国内邮箱接入均停留在 REST API 层，缺少统一交互面板。
+2. **真实大模型实网验证（L3）**：此前评测均为离线/Mock，需要用真实 `api.deepseek.com`（`deepseek-chat`）实测 LLM 结构化提取、LLM 滚动压缩，并用 **DeepSeek 服务端真实返回的 `prompt_cache_hit_tokens`** 验证 C1 Prefix-Stable 布局的真实 KV Cache 命中收益。
+
+---
+
+### 2. 核心实现内容
+
+1. **Web/Mobile 个人管家控制台**（[console.tsx](../apps/mobile/src/console.tsx)、[App.tsx](../apps/mobile/App.tsx)、[agent-ui.tsx](../apps/mobile/src/agent-ui.tsx)、[zh-CN.ts](../apps/mobile/src/locales/zh-CN.ts)）：
+   - 在 `Apps` 入口置顶「管家控制台（Agent Console）」，完整通过中英双语 AST 翻译检测（`apps/mobile/test/i18n.test.ts` 6/6）与 Expo Web 生产打包（`dist/web` 2,728 模块零报错导出）。
+   - 提供 4 个实时联动页签：① **记忆与上下文**（Token 预算模拟器、三层分类与 `superseded` 演进历史开关、新增/遗忘）；② **主动感知与推送**（4 级分流计数、立即巡检/启停定时/发送摘要、飞书/企微/钉钉/通用 Webhook 增删测与 Quiet Hours 开关）；③ **权限治理**（四级权限矩阵展示、受保护提案列表、`outcome_unknown` 一键只读对账）；④ **本土化网关**（6 家国产大模型配置态、国内 IMAP/SMTP 连接与同步、精选 RSS/Atom 同步）。
+2. **LLM 结构化提取 Prompt 契约对齐**（[extractor.ts](../apps/server/src/memory/extractor.ts)）：
+   - 首次真实 DeepSeek 实测立刻暴露出一个高价值问题：`deepseek-chat` 精准拆出 3 条记忆并准确填对了 `interview.reminder_lead_minutes`，但因 Prompt 未声明 `schedule.no_meeting_before_hour` 与 `communication.tone` 的标准键名，导致上午免排会规则落到非标准键。补齐规范键列表后，实测 3 项偏好提取准确率立刻升至 **3/3（100%）**。
+3. **真实 DeepSeek 实网冒烟与服务端 KV-Cache 对照基准**（[live-deepseek-smoke.ts](../tests/evals/live-deepseek-smoke.ts)）：
+   - 通过独立进程注入环境变量（不落盘、不打印密钥），在 100% 冷启动（首行注入会话 nonce 消除跨次缓存干扰）条件下，对真实 `https://api.deepseek.com/v1/chat/completions` 执行 3 项端到端实测。
+
+---
+
+### 3. 真实 DeepSeek 服务端实测数据（`api.deepseek.com` · `deepseek-chat`）
+
+完整脱敏快照见 [live-deepseek-smoke-2026-12-21.json](./evals/live-deepseek-smoke-2026-12-21.json)。
+
+| 实网探针 | 关键实测指标（真实 `deepseek-chat` 响应） |
+| --- | --- |
+| **Probe 1 · 实时 LLM 多候选记忆提取（T2）** | 1 句复合中文（全局 2h + 10 点前不排会 + 星河一面例外 30m）拆分为 **3 条结构化记忆**，`extractionMethod: "llm"`，耗时 **1,274.4 ms**；三项偏好解析 **120 / 30 / 10（3/3 全部命中）** |
+| **Probe 2 · 实时 LLM 上下文压缩（C2）** | `method: "llm"`，耗时 **837.3 ms**，Token 从 **2,455 → 206（压缩 91.6%）**，卸载大工具输出 **1** 次，LLM 摘要完整保留实体编号 `XH-2026-001` 与改期时间 `2026-11-26 16:00` |
+| **Probe 3 · 服务端真实 `prompt_cache_hit_tokens`（C1 vs Naive）** | **100% 冷启动跨 3 天 3 轮对话**：<br>• **Naive 方案**：Turn 1 `0/1365 (0%)` → Turn 2 **`0/1406 (0%)`** → Turn 3 **`0/1418 (0%)`**（全量击穿）<br>• **C1 Prefix-Stable 方案**：Turn 1 `0/1410 (0%)` → Turn 2 **`1,152/1,485 (77.6%)`** → Turn 3 **`1,152/1,531 (75.2%)`**（真实命中服务端 KV Cache！）<br>• Turn 2 实测回答：「星河一面按你的例外设置，提前30分钟提醒即可。」<br>• Turn 3 实测回答：「其他公司的新面试按全局默认，提前2小时提醒。」 |
+
+---
+
+### 4. 高频面试深挖 Q&A
+
+1. **Q：你们说做了 KV Cache 优化，有没有拿真实大模型 API 验证过，还是只靠离线算前缀重合率？**
+   **A**：两者都做了！离线 10 轮评测用于回归防退化（后续轮次重合度 85.5%），更重要的是我们写了实网基准 `live-deepseek-smoke.ts` 直连真实 `api.deepseek.com`（`deepseek-chat`），在首行加唯一会话 nonce 确保 100% 冷启动的前提下跑 3 轮跨天对话，直接读取 DeepSeek 推理引擎返回的 `usage.prompt_cache_hit_tokens`：Naive 方案 3 轮全部为 **`0 / 1,418（0%）`**，而我们的 C1 布局从 Turn 2 起即稳定命中 **`1,152 tokens`（Turn 2 77.6%、Turn 3 75.2%）**，同时模型依然准确依据尾部 `<turn_context>` 的动态记忆区分出“星河一面例外 30 分钟”与“其他公司默认 2 小时”。
+
+2. **Q：在做真实 DeepSeek 实测时有没有踩到离线测试没发现的坑？**
+   **A**：有，而且很有代表性：① **Prompt Schema 漂移**：离线规则测试全绿，但一接真实 DeepSeek 发现模型把“早上 10 点前不排会”抽成了自定义 key，导致下游 `resolvePreference("schedule.no_meeting_before_hour")` 读不到；我们在 `extractionSystemPrompt` 中显式列出全部标准键名后，实测三项偏好 3/3 精准对齐。② **服务端跨次磁盘缓存干扰实验**：实测还发现 DeepSeek 服务端会持久化磁盘前缀缓存，如果不在系统提示词首行注入唯一 `runNonce`，第二次重跑实验会把 Naive 组前两轮也污染成高命中——把 nonce 移到首行后立刻拿到了干净可信的 0% vs 77.6% 实证对比。

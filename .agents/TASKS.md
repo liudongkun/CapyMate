@@ -14,12 +14,15 @@
 | C1 | KV-Cache 友好型每轮时间戳与跨天时间感知 | Antigravity | 完成 | apps/server/src/engine/temporal.ts、conversation.ts、model.ts、memory/context-builder.ts、apps/mobile/src/chat.tsx、tests/temporal-kvcache.test.ts、tests/evals/temporal-kvcache-eval.ts | System Prompt 100% 静态化、历史轮次时间戳冻结、最新轮次尾部挂载动态时钟与记忆，10 轮跨天评测后续轮次前缀缓存命中率由 1.5% 提升至 85.5% |
 | C2 | 长程上下文压缩、旧工具输出卸载、Pre-Compaction Flush 与自编辑记忆 | Antigravity | 完成 | apps/server/src/engine/compaction.ts、memory/implicit.ts、memory/service.ts、engine/conversation.ts、engine/routes.ts、governance/policy.ts、tests/compaction-memory.test.ts、tests/evals/compaction-eval.ts | 三层可逆压缩（24 轮 Token 16,801→966 降 94.3%）、Pre-Compaction Flush（早期 4 偏好 100% 留存）、Turn 25 锚点复用 100% 保 KV Cache、隐式门控 10/10、Letta 自编辑工具接入治理策略且 27 项测试通过 |
 | P2 | 端到端主动闭环（N1 自然语言抽取 + 四源内部联动 + 飞书/企微/钉钉 Webhook） | Antigravity | 完成 | apps/server/src/interviews/{natural,events,service,routes}.ts、packages/integrations/src/china-webhook.ts、apps/server/src/proactive/{delivery,service,routes}.ts、feed/service.ts、engine/service.ts、actions.ts、app.ts、tests/proactive-e2e.test.ts | B1 基线 10/10（0 gaps）、N1 10 封对照 10/10（0 误放行）、4 源自动联动（poll 重复 0）、本地真实 HTTP 飞书卡片 HMAC 验签 5/5、Quiet Hours + SSRF 4/4、全仓 157/157 通过 |
+| W1/L3 | Web 个人管家控制台与真实 DeepSeek 实网冒烟/KV-Cache 实测 | Antigravity | 完成 | apps/mobile/src/console.tsx、apps/mobile/App.tsx、agent-ui.tsx、locales/zh-CN.ts、packages/domain/src/index.ts、apps/server/src/memory/extractor.ts、tests/evals/live-deepseek-smoke.ts | 4 页签中英双语控制台通过 i18n AST 测试与 Expo Web 打包；真实 DeepSeek 实测 LLM 提取 3/3、压缩 -91.6%、冷启动服务端 KV-Cache 命中 0%→77.6%/75.2% |
 | T4 | 固定时间的面试事件回放（首版） | Codex | 完成 | tests/interviews.test.ts | 邀请、改期、重复、乱序、多轮与取消及 API/Worker/重启验证；成本、模型抽取正确率等完整评测留待后续 |
 | B1 | 测试当前个人管家能力缺口，确定二开优先级 | Codex | 完成 | tests/evals/、docs/、交接文件 | 10 个独立 sample 探针：5 项符合目标，5 项暴露缺口；未修改生产功能，结论与边界见基线报告 |
 
 T0 完成后推进 T1，从第一条事件序列开始配套 T4。随后完成 T2、T3。T4 的具体文件名由实现者按现有测试结构确定。
 
 ## 已完成
+
+W1/L3 · 2026-12-21，Antigravity 在 `liudongkun/seahare` 完成 Web 个人管家控制台（4 页签双语可视化管理记忆/主动推送/权限治理/本土化网关）与真实 DeepSeek 实网评测并释放负责人。i18n 6/6、memory 7/7、tsc 与 Expo Web 打包全过；真实 `deepseek-chat` 实测 LLM 提取 3/3、LLM 压缩 -91.6%、服务端真实 `prompt_cache_hit_tokens` 从 Naive 0% 升至 77.6%（Turn 2）/ 75.2%（Turn 3）。复盘见 `docs/INTERVIEW_PREP_LOG.zh-CN.md`。
 
 P2 · 2026-12-21，Antigravity 在 `liudongkun/seahare` 完成端到端主动闭环并释放负责人：新增双语自然语言面试邮件抽取器与人工确认接口使 B1 基线达到 10/10（0 gaps）；打通 Interview/Feed/Monitor/Calendar Action 四源内部事件总线自动联动 Proactive Loop；落地飞书/企微/钉钉/通用 Webhook 实时外推（HMAC 签名、AES-256-GCM 密文存储、SSRF 防护、Quiet Hours 与高危突破）。全仓 18 套 157 项回归测试全过，P2 评测 10/10 + 4/4 + 5/5。复盘见 `docs/INTERVIEW_PREP_LOG.zh-CN.md`。
 

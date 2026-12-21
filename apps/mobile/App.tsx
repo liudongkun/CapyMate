@@ -37,6 +37,7 @@ import { API_URL, createSession, FuseApi } from "./src/api";
 import { ChatScreen, WorkspaceTools } from "./src/chat";
 import { ComputerEntry } from "./src/computer";
 import { ComputerDraftProvider } from "./src/computer-drafts";
+import { ControlConsoleScreen } from "./src/console";
 import { Details } from "./src/details";
 import { initializeLanguage, t, useLanguage } from "./src/i18n";
 import { InterviewsScreen } from "./src/interviews";
@@ -71,6 +72,10 @@ const titles: Partial<Record<Section, { title: string; subtitle: string }>> = {
   browser: { title: "Browser", subtitle: "Your connected browsing sessions." },
   files: { title: "Files", subtitle: "Documents, forms and filled copies." },
   interviews: { title: "Interviews", subtitle: "Invitations, reschedules and source evidence." },
+  console: {
+    title: "Agent Console",
+    subtitle: "Memory, proactive dispatch, webhooks, governance, and localization.",
+  },
 };
 export default function App() {
   const language = useLanguage();
@@ -300,26 +305,34 @@ function WorkspaceShell({
   const Screen =
     section === "spaces"
       ? SpacesScreen
-      : section === "mail"
-        ? MailScreen
-        : section === "calendar"
-          ? CalendarScreen
-          : section === "browser"
-            ? BrowserScreen
-            : section === "interviews"
-              ? InterviewsScreen
-              : section === "files"
-                ? FilesScreen
-                : section === "activity"
-                  ? AgentActivityScreen
-                  : section === "ideas"
-                    ? IdeasScreen
-                    : section === "goals"
-                      ? GoalsScreen
-                      : AppsScreen;
-  const utility = ["mail", "calendar", "browser", "files", "interviews", "spaces"].includes(
-    section,
-  );
+      : section === "console"
+        ? ControlConsoleScreen
+        : section === "mail"
+          ? MailScreen
+          : section === "calendar"
+            ? CalendarScreen
+            : section === "browser"
+              ? BrowserScreen
+              : section === "interviews"
+                ? InterviewsScreen
+                : section === "files"
+                  ? FilesScreen
+                  : section === "activity"
+                    ? AgentActivityScreen
+                    : section === "ideas"
+                      ? IdeasScreen
+                      : section === "goals"
+                        ? GoalsScreen
+                        : AppsScreen;
+  const utility = [
+    "mail",
+    "calendar",
+    "browser",
+    "files",
+    "interviews",
+    "spaces",
+    "console",
+  ].includes(section);
   return (
     <>
       <WorkspaceTools />

@@ -368,7 +368,10 @@ Return JSON ONLY: an array of 1 to 3 memory objects with fields:
 - importance: number 0..1
 - confidence: number 0..1
 - preference (optional): { "key": string, "value": string|number|boolean, "unit"?: string }
-  For interview reminder lead time, ALWAYS use key "interview.reminder_lead_minutes" with numeric value in minutes and unit "minutes" (e.g., 2 hours => 120, 1 day => 1440).
+  Canonical keys (ALWAYS use these exact keys when applicable):
+  * Interview reminder lead time => key "interview.reminder_lead_minutes", numeric value in minutes, unit "minutes" (e.g., 2 hours => 120, 1 day => 1440).
+  * Earliest allowed meeting hour (e.g. no meetings before 10am) => key "schedule.no_meeting_before_hour", integer 0..23, unit "hour".
+  * Preferred reply tone (e.g. concise/brief/direct) => key "communication.tone", value "concise".
 - entity (optional): { "kind": "interview"|"task"|"goal"|"space"|"topic"|"general", "reference"?: string, "company"?: string, "round"?: string, "label"?: string }
 - tags: short keyword array
 

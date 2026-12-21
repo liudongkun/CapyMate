@@ -2,6 +2,23 @@
 
 最近核对日期为 2026-12-21，核对者 Antigravity。本文件用于多 Agent 与用户轮流接手，每完成一个可验证步骤后更新。
 
+## 最新交接：W1 个人管家 Web 控制台 + L3 真实 DeepSeek 实网冒烟与服务端 KV-Cache 实测
+
+- 基于 `liudongkun/seahare` 的 `e42672b`（P2）完成方向 3（Web 控制台 + 真实 DeepSeek 实网评测），全部改动留在本地待确认提交。
+- **Web/Mobile 个人管家控制台（W1）**：
+  - 新增 `apps/mobile/src/console.tsx` 并接入 `packages/domain/src/index.ts`、`apps/mobile/App.tsx`、`apps/mobile/src/agent-ui.tsx` 与 `apps/mobile/src/locales/zh-CN.ts`，提供 4 个实时联动页签（**记忆与上下文预算模拟器**、**主动感知循环与飞书/企微/钉钉 Webhook 管理**、**四级工具权限矩阵与只读对账**、**国产大模型/国内邮箱/RSS 网关**）。
+- **LLM 提取 Schema 对齐 + 真实 DeepSeek 实网实测（L3）**：
+  - 优化 `apps/server/src/memory/extractor.ts` 的 `extractionSystemPrompt`，显式声明 `schedule.no_meeting_before_hour` 与 `communication.tone` 标准键名。
+  - 新增 `tests/evals/live-deepseek-smoke.ts`（零密钥落盘/打印，支持 `--env-file`），直连真实 `api.deepseek.com`（`deepseek-chat`）跑通 3 项实网探针，脱敏快照见 `docs/evals/live-deepseek-smoke-2026-12-21.json`：
+    - Probe 1（Live LLM 提取）：1 句复合中文精准拆出 3 条记忆（`1274.4 ms`），3 项偏好 `120 / 30 / 10` 全部命中；
+    - Probe 2（Live LLM 压缩）：Token `2,455 → 206`（**-91.6%**，`837.3 ms`），实体编号与改期时间 100% 保留；
+    - Probe 3（100% 冷启动服务端真实 `prompt_cache_hit_tokens`）：Naive 3 轮 **`0% / 0% / 0%`** vs C1 Prefix-Stable **`0% → 77.6% (1,152 tokens) → 75.2% (1,152 tokens)`**，且模型准确区分实体例外 30m 与全局默认 2h。
+- 验证证据：
+  - `tsc --noEmit`（根项目 + `apps/mobile`）通过，改动文件 Biome Check **0 报错 0 警告**。
+  - `apps/mobile/test/i18n.test.ts`（6/6，含全量中英 AST 翻译检查）与 `tests/memory.test.ts`（7/7）全部通过。
+  - `expo export --platform web --output-dir dist/web` 生产 Web 打包通过（2,728 模块）。
+- 面试复盘手册已追加「记录 08 · W1 控制台与 L3 真实 DeepSeek 实测」：`docs/INTERVIEW_PREP_LOG.zh-CN.md`。本轮收工后释放负责人。
+
 ## 最新交接：P2 端到端主动闭环（N1 自然语言面试抽取实现 B1 10/10 + 四源内部事件总线联动 + 飞书/企微/钉钉 Webhook 推送）
 
 - 基于 `liudongkun/seahare` 上尚未提交的 C2 改动继续落地 SOTA 差距审计中的方向 2（P2），C2 与 P2 改动均留在本地待确认提交。

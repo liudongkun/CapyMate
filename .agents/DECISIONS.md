@@ -70,3 +70,7 @@
 ## D016 · 2026-12-21 · Fail-Closed 自然语言面试抽取、四源内部事件总线联动与签名 Webhook 外推
 
 为关闭 B1 基线最后 1 个缺口（N1）并打通真正的端到端主动管家闭环：① 在 `interviews/natural.ts` 中严格区分结构化模板邮件与自由文本邮件，仅在公司、轮次、操作、绝对日期时间范围与合法 IANA 时区全部明确时自动入账（无编号同线程邮件按 `(from, threadId, company, round)` 生成稳定引用 `NL-<hash>`），模糊/非法邮件一律落入 `book.issues` 并附带 `candidate` 预填草稿，提供 `/api/interviews/issues/:id/confirm` 人工转正，B1 基线达成 10/10（0 gaps）；② 将 `InterviewService`、`FeedService`、`Monitor` 与 `ActionService`（`onExecuted`）四大内部事件源自动接入 `ProactiveService`，复用与 `poll()` 相同的 SHA-256 `fingerprint` 避免重复触发；③ 新增 `china-webhook.ts` 与 `ProactiveDeliveryService`，支持飞书/企业微信/钉钉/通用 Webhook 实时外推，统一落实 HMAC 签名、`vault.ts` AES-256-GCM 加密存储、SSRF 防护、Quiet Hours 静默时段与高危冲突（`importance >= 0.9`）突破及故障隔离。
+
+## D017 · 2026-12-21 · 集成四页签双语管家控制台并以真实 DeepSeek 服务端实证验证核心指标
+
+为使全部个人中台能力可在 Web/Mobile 端直观演示与操作，在 `apps/mobile` 新增 `console` 视图（`console.tsx`），以统一设计系统与 L1 中英双语体系串联记忆预算模拟器、Proactive 循环与飞书/企微/钉钉 Webhook 渠道管理、四级工具权限矩阵与外部对账、国产大模型与国内邮箱网关；同时在 `memory/extractor.ts` 补齐 `schedule.no_meeting_before_hour` 与 `communication.tone` 的 LLM Prompt 标准键契约，并通过 `tests/evals/live-deepseek-smoke.ts` 在冷启动首行 nonce 隔离条件下直连真实 `api.deepseek.com`（`deepseek-chat`）实测，验证了 LLM 多候选提取（3/3）、LLM 压缩（-91.6%）与服务端真实 `prompt_cache_hit_tokens`（Naive 0% vs C1 77.6%/75.2%）。

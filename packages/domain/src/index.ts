@@ -15,7 +15,8 @@ export type Section =
   | "goals"
   | "apps"
   | "interviews"
-  | "spaces";
+  | "spaces"
+  | "console";
 export interface Mail {
   id: string;
   threadId: string;
