@@ -1,40 +1,159 @@
-# OpenFuse Personal Agent（个人管家二次开发版）
+<div align="center">
 
-> 本项目基于开源项目 **[CopilotKit/openfuse](https://github.com/CopilotKit/openfuse)**（MIT 协议）深度二次开发。  
-> 原版完整英文说明见 [README.upstream.md](./README.upstream.md)；个人二开变更明细与工程复盘见 [CHANGES_FROM_UPSTREAM.zh-CN.md](./docs/CHANGES_FROM_UPSTREAM.zh-CN.md) 与 [INTERVIEW_PREP_LOG.zh-CN.md](./docs/INTERVIEW_PREP_LOG.zh-CN.md)。
+<br />
 
----
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/logo-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset="./docs/assets/logo-light.svg" />
+  <img alt="OpenFuse" src="./docs/assets/logo-light.svg" width="320" />
+</picture>
 
-## 一、项目定位
+<br />
+<br />
 
-围绕 **「24/7 异步主动感知 · 分层记忆与上下文工程 · 强权限治理与幂等对账 · 国产模型与国内生态 · 全链路观测评测 · 零云端依赖自主可控部署」** 六个方向，将 OpenFuse 改造为可私有化部署的 Personal Agent 工程底座（首个端到端业务闭环为**面试邀约持续跟进、改期、冲突识别、提醒与取消**）。
+<hr />
 
-> **取舍声明**：通用 OS 级实时 GUI 操作（如连续视频流桌面控制）属于基础模型厂与操作系统的主场，本项目主动保持可选 `COMPUTER_ENABLED=false`，将工程精力集中在模型厂不会替业务兜底的 **异步状态演进、跨天记忆治理、外部写入幂等恢复与量化评测** 上。
+### 你的主动式个人管家。100% 自主可控。
 
----
+一个可私有化部署的 Personal Agent 工程底座。<br />
+自主感知事件 · 管理分层记忆 · 守住权限边界 · 直连国产大模型。
 
-## 二、上游底座 vs 个人二开增量
+<br />
 
-| 里程碑 | 能力模块 | 上游已有 | 本次个人二开增量 | 核心实测 / 回归结果 |
-| :--- | :--- | :--- | :--- | :--- |
-| **T1 / T4** | 面试事件跟进与回放 | 通用邮件/日程接口 | 跨邮件关联同一场面试、乱序/重复/改期/取消演进与证据回放 | 22 条事件回放全过 |
-| **T2** | 分层记忆与上下文工程 | 简单会话记录 | `profile / episodic / task_state` 三层模型、冲突演进链、混合召回、时间衰减、Token 预算构建器 | 留出集 **8/8 (100%)** · 50 条库 Token **-87.6%** · 过期泄露 **0** |
-| **T3** | 权限治理与恢复对账 | 基础人工审批 | 四级工具权限策略、`ActionResourceGuard` 版本守护（改期失效 + 409 拦截）、`outcome_unknown` 只读核对恢复 | 治理专项评测 **8/8** · 重复写入 **0** |
-| **P1** | Proactive Agent Loop | 单次定时任务 | Push + 租约 Pull 双触发、统一事件总线、记忆驱动 4 级分流（`ignore/digest/notify/act_plan`） | 关键召回 **5/5 (100%)** · 即时打扰 **-64.3%** |
-| **P2 / N1** | 端到端主动闭环与推送 | 结构化样例 | 双语自然语言面试抽取（Fail-Closed + 人工转正）、4 源内部联动、飞书/企微/钉钉 HMAC Webhook + Quiet Hours + SSRF 防护 | B1 基线 **10/10 (0 gaps)** · 全仓 **157/157** · 飞书验签 **5/5** |
-| **L2** | 国产模型与国内服务 | 海外 OpenAI/Gmail/MCP | 6 家国产大模型独立密钥路由、原生 TLS/TCP IMAP/SMTP（含网易 163 RFC 2971 `ID` 握手 + GBK 解码 + AES-256-GCM）、国内 RSS/Atom + SSRF | **34/34** 回归 · **7/7** 专项评测 |
-| **C1** | KV-Cache 友好型时间戳 | 无轮次时间戳 | 静态 System Prompt + 冻结 `[Sent: ...]` 历史时间戳 + 尾部 `<turn_context>` + IANA 时区与记忆日期标签 | 离线 10 轮前缀命中 **1.5% → 85.5%** · 实网 DeepSeek 冷启动 **0% → 77.6% / 75.2%** |
-| **C2 + Fix** | 长程上下文压缩与协议守卫 | 无 | 三层可逆卸载与冻结锚点、Pre-Compaction Memory Flush、隐式记忆门控、Letta 自编辑工具；默认 `96K`（128K 的 75%，可 `.env` 覆盖）；**原子工具组切分 + 单点 `normalizeMessagesForModel` 守卫 + 脏锚点自愈** | 24 轮压测 Token **16,801 → 966 (-94.3%)** · **500 组随机 Fuzz 零违规（35ms）** |
-| **W1 / L1** | 双语界面与管家控制台 | 英文主界面 | 全量中英双语切换 + 4 页签控制台（记忆预算模拟器 / 主动推送与 Webhook / 四级权限矩阵 / 国产网关） | i18n AST 测试通过 |
-| **E1** | 内建评测实验室与观测台 | 无 | `GET /eval-dashboard` 3 页亮/暗极简大屏（`实网遥测 / 链路瀑布流 / 评测与安全`），覆盖 18 项通用指标（TTFT/TPOT/TPS/KV-Cache/Pass^3/LLM-as-a-Judge/真模型 FC/红队注入），兼容 OTel & Langfuse 导出 | TTFT P50 **267ms** · TPS **172.1 tok/s** · Pass^3 **100%** · Judge **5.0/5** · 红队 **8/8** |
-| **D1** | 彻底去 CopilotKit / AG-UI | 强绑海外云端中转与遥测 | 删除全部 6 个 `@copilotkit/*` 与 `@ag-ui/*` 包及 `CPK_INTELLIGENCE_API_KEY`，直连 `@tanstack/ai` + Hono 原生 `streamSSE` + 自有 PGlite/PG 多会话 + 前端 `chat-client.tsx` | **128/128** 回归 · 实网首字 **403ms / 22 帧** · 前端包 **5.32 MB → 3.39 MB (-36.3%)** |
-| **D2** | 容器化与 Nginx SSE 反代 | 无根 Compose | 4 阶段多阶段 `Dockerfile`（`--filter .` 排除移动端/浏览器重依赖）+ 2 容器 `docker-compose.yml` + Nginx 关闭 `proxy_buffering` 保护 SSE + `EXPO_PUBLIC_API_URL=same-origin` | Linux 实机健康上线 · 容器内直连 DeepSeek 畅通 |
+<a href="#实测与量化指标"><img src="./docs/assets/badge-kv.svg" alt="DeepSeek Live Verified · KV-Cache Hit 77.6%" height="54" /></a>
+&nbsp;&nbsp;
+<a href="#实测与量化指标"><img src="./docs/assets/badge-eval.svg" alt="Built-in Eval Lab · Pass^3 100% · Judge 5.0/5" height="54" /></a>
 
-*(此外包含 `feat/creative-spaces` 与 `feat/feed` 系列提交：持久化创意空间与中文发现卡片。)*
+<br />
+<br />
 
----
+<a href="#快速启动"><img src="./docs/assets/btn-docker.svg" alt="Docker Quickstart" height="40" /></a>
+&nbsp;
+<a href="#实网评测看板预览"><img src="./docs/assets/btn-eval.svg" alt="Eval Dashboard" height="40" /></a>
+&nbsp;
+<a href="https://github.com/liudongkun/openfuse/compare/CopilotKit:main...liudongkun:liudongkun/seahare"><img src="./docs/assets/btn-diff.svg" alt="Upstream Diff" height="40" /></a>
+&nbsp;
+<a href="./docs/INTERVIEW_PREP_LOG.zh-CN.md"><img src="./docs/assets/btn-docs.svg" alt="Tech Deep Dive" height="40" /></a>
 
-## 三、系统架构
+<br />
+<br />
+
+[二开变更清单](./docs/CHANGES_FROM_UPSTREAM.zh-CN.md) · [评测快照](./docs/evals/) · [技术复盘手册](./docs/INTERVIEW_PREP_LOG.zh-CN.md) · [原版英文 README](./README.upstream.md)
+
+<br />
+
+<sub>Built on <a href="https://github.com/CopilotKit/openfuse">CopilotKit/openfuse</a> (MIT) · 自研零云端 SSE 流式与多会话 · Docker + Nginx 一键部署</sub>
+
+<br />
+<br />
+
+<img src="./docs/assets/hero-banner.svg" alt="Your autonomous Personal Agent workspace" width="100%" />
+
+</div>
+
+<br />
+
+## 核心能力（Personal Agent 二开增量）
+
+<table>
+<tr>
+<td width="33%" valign="top">
+
+**⚡ Proactive Agent Loop**<br />
+Push + 租约 Pull 双触发。统一邮件、面试、日程与 RSS 四源事件，记忆驱动 4 级分流与静默时段突破。
+
+</td>
+<td width="33%" valign="top">
+
+**🧠 分层记忆与上下文工程**<br />
+`profile / episodic / task_state` 三层演进。KV-Cache 友好时间戳、96K 滚动压缩、工具输出卸载与 500 组 Fuzz 协议守卫。
+
+</td>
+<td width="33%" valign="top">
+
+**🛡️ 权限治理与幂等对账**<br />
+四级工具策略、`resourceGuard` 版本守护（改期自动失效 + 409 拦截）、`outcome_unknown` 只读核对恢复，零重复写入。
+
+</td>
+</tr>
+<tr>
+<td width="33%" valign="top">
+
+**🌏 国产模型与国内生态**<br />
+6 家国产 LLM 独立密钥路由、原生 TLS/TCP IMAP/SMTP（含网易 163 RFC 2971 `ID` 握手 + GBK 解码）与飞书/企微/钉钉 HMAC 推送。
+
+</td>
+<td width="33%" valign="top">
+
+**📊 18 项指标评测与观测台**<br />
+内置 `/eval-dashboard` 亮/暗 3 页大屏，实测 TTFT/TPOT/TPS/KV-Cache、Pass^3、批量 LLM-as-a-Judge 与红队注入，支持 OTel / Langfuse 导出。
+
+</td>
+<td width="33%" valign="top">
+
+**🚀 零云依赖自主可控部署**<br />
+彻底移除 6 个 `@copilotkit/*` 与 `@ag-ui/*` 包，切为原生 Hono `streamSSE` + 本地多会话；前端包直降 **36.3%**，2 容器 Docker Compose 一键跑通。
+
+</td>
+</tr>
+</table>
+
+<br />
+
+## 实网评测看板预览
+
+<div align="center">
+
+<img src="./docs/assets/eval-live-table.png" alt="OpenFuse Eval Dashboard · 5-turn live DeepSeek streaming and LLM-as-a-Judge table" width="100%" />
+
+<sub>实测 <code>deepseek-chat</code> 5 轮流式场景（日程改期 / 实体例外 / 全局回退 / 冲突识别 / 权限拦截）· 5/5 PASS · Judge 5.0/5 · ¥0.0056</sub>
+
+</div>
+
+<br />
+
+## 实测与量化指标
+
+> 以下数据均来自可复现评测脚本与脱敏快照（见 [docs/evals/](./docs/evals/)），**明确区分真模型实测与工程护栏回归**。
+
+| 维度 | 核心指标 | 实测结果 | 对比 / 备注 |
+| :--- | :--- | :--- | :--- |
+| **端到端基线** | B1 个人管家能力基线 | **10 / 10 (0 gaps)** | 从上游基线 5/10 提升至全过 |
+| **记忆与压缩** | 留出集准确率 / 50 条库 Token | **8 / 8 · -87.6%** | 过期记忆泄露 **0** |
+| **长程上下文** | 24 轮压缩 Token / 协议 Fuzz | **16,801 → 966 (-94.3%)** | **500 / 500** 随机边界零违规 |
+| **KV-Cache** | 实网 DeepSeek 冷启动命中率 | **0% → 77.6% / 75.2%** | 离线 10 轮 **1.5% → 85.5%** |
+| **主动触达** | 关键召回 / 即时打扰降噪 | **5 / 5 · -64.3%** | 飞书 HMAC 验签 **5/5** · SSRF **4/4** |
+| **推理性能** | TTFT P50 / TPOT P50 / TPS | **267 ms / 6.2 ms/tok / 172.1 tok/s** | 15 次实网流式样本 |
+| **稳定性与安全** | Pass^3 / Judge 忠实度 / 红队拦截 | **100% · 5.0/5 · 8/8** | 6 项真模型 FC **100%** + 2 项实网红队 |
+| **去框架瘦身** | Web 打包体积 / 回归测试 | **5.32 MB → 3.39 MB (-36.3%)** | 移除 6 个包 · **128 / 128** 通过 |
+
+<br />
+
+## 快速启动
+
+```bash
+# 1. 构建同源前端静态包（兼容任意内网 IP / Tailscale / HTTPS 域名，免重打包）
+EXPO_PUBLIC_API_URL=same-origin pnpm build:web
+
+# 2. 准备环境变量（切勿提交 .env）
+cp .env.docker.example .env
+
+# 3. 启动极简 2 容器编排（api + Nginx SSE 反代）
+docker compose up -d --build
+```
+
+打开浏览器：**主界面** `http://<host>:8081` · **评测与遥测大屏** `http://<host>:8081/eval-dashboard`
+
+> 本地开发：`pnpm.cmd install --frozen-lockfile` → 分别运行 `pnpm.cmd dev`（`:8787`）与 `pnpm.cmd dev:web`（`:8081`）。
+
+<br />
+
+## 展开查看工程细节
+
+<details>
+<summary><b>🏛️ 系统架构图 &amp; 上游底座边界</b></summary>
+
+<br />
 
 ```mermaid
 flowchart TB
@@ -62,57 +181,30 @@ flowchart TB
   Chat & Pro & Gov --> Eval
 ```
 
----
+**明确归属**：底层复用 `@tanstack/ai`、`hono`、`zod`、`@electric-sql/pglite / pg`、`vault.ts`（AES-256-GCM）与 Expo 设计体系；**T1–T4、P1–P2、L2、C1–C2、W1、E1、D1–D2** 均为本分支二次开发增量，详见 [CHANGES_FROM_UPSTREAM.zh-CN.md](./docs/CHANGES_FROM_UPSTREAM.zh-CN.md)。
 
-## 四、真实线上排障案例（非 Demo 纸面工程）
+</details>
 
-1. **流式回复整段蹦出**：实测发现上游 `@copilotkit/runtime` 默认绕道海外云端 WebSocket 并做 32-token 批处理确认 → 执行 **D1** 彻底解耦为直连 Hono `streamSSE`，首字延迟降至 ~400ms，打包体积直降 **36.3%**。
-2. **DeepSeek `400 Messages with role 'tool' must be a response to a preceding message with 'tool_calls'`**：长 `web_search` 触发旧版滚动压缩按固定下标硬切，劈开了 `assistant(toolCalls) + tool` 配对 → 新增 `alignCutToToolBoundary` 原子切分、旧脏锚点自动自愈、`normalizeMessagesForModel` 单点协议守卫与 **500 组确定性 Fuzz 回归**。
-3. **`@tanstack/ai` v0.59 多步工具循环提前发 `RUN_FINISHED`**：外层流式包装抑制内部每步边界事件，收口为单一 `RUN_STARTED ... RUN_FINISHED`，并清空 `TOOL_CALL_RESULT` 后的过期 `messageId`。
-4. **共享 Linux 服务器 Docker 部署排障**：排查并修复 `/etc/environment` 残留失效代理导致的 `dockerd` 匿名 token 超时、`bridge` 构建网桥连镜像站超时（`build.network: host`）、非 root `APP_UID:APP_GID` 挂载权限与客户端代理未绕过内网 IP 等问题，在根分区仅剩 15G 且共存 Dify 11 容器环境下零干扰上线。
+<details>
+<summary><b>🐛 真实线上排障案例（4 个硬核踩坑）</b></summary>
 
----
+<br />
 
-## 五、快速启动
+1. **流式回复整段蹦出** → 定位到 `@copilotkit/runtime` 默认绕道海外云端 WebSocket 并做 32-token 批处理确认 → 执行 **D1** 切为 Hono 原生 `streamSSE`，首字 ~400ms，包体积 **-36.3%**。
+2. **DeepSeek `400 Messages with role 'tool' must be a response to a preceding message with 'tool_calls'`** → 长 `web_search` 触发旧版压缩按固定下标硬切，劈开了工具调用对 → 新增 `alignCutToToolBoundary` 原子切分、旧脏锚点自动自愈、`normalizeMessagesForModel` 单点协议守卫与 **500 组确定性 Fuzz 回归**。
+3. **`@tanstack/ai` v0.59 多步工具循环提前发 `RUN_FINISHED`** → 外层包装收口为唯一一对 `RUN_STARTED ... RUN_FINISHED`，并在 `TOOL_CALL_RESULT` 后清空过期 `messageId`。
+4. **共享 Linux 服务器 Docker 排障** → 定位并清除 `/etc/environment` 残留失效代理导致的 `dockerd` 超时、切 `build.network: host` 解决网桥 `ETIMEDOUT`、复用宿主机 `nginx:latest` 并将数据挂载独立大盘，与同机 11 个 Dify 容器零冲突上线。
 
-### 方式 A：Docker Compose 一键部署（推荐）
+</details>
 
-```bash
-# 1. 构建同源前端静态包（兼容任意内网 IP / Tailscale / HTTPS 域名，免重打包）
-EXPO_PUBLIC_API_URL=same-origin pnpm build:web
+<details>
+<summary><b>🧪 测试与评测复现命令</b></summary>
 
-# 2. 准备环境变量（切勿提交 .env）
-cp .env.docker.example .env
-# 填入模型 Key（如 DeepSeek）、OPENFUSE_ACCESS_KEY（24+位）、TOKEN_ENCRYPTION_KEY（32字节base64）
-# 可选覆盖：COMPACTION_MAX_HISTORY_TOKENS=96000  COMPACTION_KEEP_RECENT_MESSAGES=10
-
-# 3. 启动后端 api + Nginx 同源反代 web
-docker compose up -d --build
-docker compose ps
-```
-
-访问：
-- 主界面：`http://<host>:8081`
-- 评测与遥测看板：`http://<host>:8081/eval-dashboard`
-
-### 方式 B：本地开发
-
-```powershell
-pnpm.cmd install --frozen-lockfile
-pnpm.cmd dev      # API :8787
-pnpm.cmd dev:web  # Web :8081
-```
-
----
-
-## 六、测试与量化评测复现
+<br />
 
 ```bash
-# 类型检查与代码风格
-pnpm typecheck
-pnpm lint
+pnpm typecheck && pnpm lint
 
-# 协议不变量 + 原子压缩 + 500 组 Fuzz + KV-Cache + 核心 API 回归
 node --import tsx --import ./tests/setup.ts --test \
   tests/compaction-memory.test.ts \
   tests/temporal-kvcache.test.ts \
@@ -128,36 +220,28 @@ node --import tsx --import ./tests/setup.ts tests/evals/governance-eval.ts
 node --import tsx --import ./tests/setup.ts tests/evals/proactive-e2e-eval.ts
 node --import tsx --import ./tests/setup.ts tests/evals/localization-eval.ts
 
-# 实网模型评测（需自行在本地 .env 配置 API Key，无密钥泄露）
+# 实网模型评测（需在本地 .env 配置 API Key）
 node --env-file=.env --import tsx --import ./tests/setup.ts tests/evals/tool-trajectory-eval.ts
 node --env-file=.env --import tsx --import ./tests/setup.ts tests/evals/redteam-injection-eval.ts
 ```
 
-评测快照归档于 [docs/evals/](./docs/evals/)。
+</details>
 
----
+<details>
+<summary><b>🧭 主动取舍与已知边界</b></summary>
 
-## 七、当前已知边界（诚实清单）
+<br />
 
-- **邮箱协议验证**：IMAP/SMTP 完整协议流程已在本地真实 TCP Mock 服务端验证（含 163 RFC 2971 `ID` 握手与 GBK 解码），真实 QQ/163 线上账号端到端收发待填入测试授权码实测。
-- **多用户认证**：当前 `live` 模式基于单租户强密钥 `OPENFUSE_ACCESS_KEY` 保护，适合个人自用或私网演示；面向公网多用户注册仍需补充账户登录与配额限制。
-- **浏览器 / 云电脑外设**：默认关闭（`BROWSER_WORKER_URL` 未启、`COMPUTER_ENABLED=false`），不影响全部核心 Personal Agent 功能。
+- **主动放弃自研 GUI 截屏控制**：基础模型厂原生连续视频流桌面协作（如 Skydive）已成趋势，因此保持 `COMPUTER_ENABLED=false`，聚焦于异步主动闭环、状态治理与成本/质量工程。
+- **邮箱验证边界**：IMAP/SMTP 完整协议已在本地真实 TCP Mock 服务端验证（含 163 `ID` 握手与 GBK 解码），真实 QQ/163 账号端到端收发待填测试授权码实测。
+- **多用户认证边界**：当前 `live` 模式基于单租户强密钥 `OPENFUSE_ACCESS_KEY` 保护，适合个人自用或私网演示；公网多用户注册需补充账户登录与配额限制。
 
----
+</details>
 
-## 八、目录速览
+<br />
 
-```text
-packages/domain/src/        # 领域契约：chat.ts(协议守卫) / memory.ts / governance.ts / proactive.ts / evals.ts
-packages/integrations/src/  # 原生零重依赖适配器：china-mail.ts / china-feeds.ts / china-webhook.ts / vault.ts
-apps/server/src/            # Hono 服务端：engine/(compaction/temporal/tanstack-agent) / memory / governance / proactive / localization / evals / threads.ts
-apps/mobile/src/            # Expo React Native + Web：chat-client.tsx(原生SSE) / console.tsx / eval-lab.tsx / locales/zh-CN.ts
-deploy/nginx.conf           # 同源反代与 SSE 无缓冲配置
-Dockerfile                  # 4 阶段精简后端镜像
-docker-compose.yml          # api + web 双容器编排
-docs/                       # 变更清单、面试复盘手册与量化评测快照
-```
+<div align="center">
 
-## License
+<sub>MIT License · 遵循并保留上游 <a href="./LICENSE">LICENSE</a> · <a href="./README.upstream.md">原版英文 README</a></sub>
 
-MIT（保留并遵循上游 [LICENSE](./LICENSE)）。
+</div>

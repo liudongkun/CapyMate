@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 278 58" width="278" height="58" fill="none">
+  <rect x="1" y="1" width="276" height="56" rx="11" fill="#ffffff" stroke="#059669" stroke-width="1.5"/>
+  <circle cx="28" cy="29" r="12" fill="#d1fae5"/>
+  <path d="M22.5 29.5 L26.5 33.5 L34 25" stroke="#047857" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="50" y="23" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="9.5" font-weight="700" letter-spacing="0.8" fill="#047857">BUILT-IN EVAL LAB · 18 METRICS</text>
+  <text x="50" y="42" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="14.5" font-weight="700" fill="#064e3b">Pass^3 100% · Judge 5.0/5</text>
+</svg>

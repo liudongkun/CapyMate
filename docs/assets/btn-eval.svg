@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 156 42" width="156" height="42" fill="none">
+  <rect width="156" height="42" rx="9" fill="#0f172a"/>
+  <rect x="19" y="22" width="4" height="7" rx="1" fill="#a78bfa"/>
+  <rect x="25" y="16" width="4" height="13" rx="1" fill="#38bdf8"/>
+  <rect x="31" y="19" width="4" height="10" rx="1" fill="#34d399"/>
+  <text x="45" y="26" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="13.5" font-weight="650" fill="#ffffff">Eval Dashboard</text>
+</svg>
