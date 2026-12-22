@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Linking, Text, type TextStyle } from "react-native";
 import Markdown, { type MarkdownStyles, type RenderRules } from "react-native-markdown-renderer";
 import { assistantMarkdown, isSafeAssistantUrl } from "./assistant-markdown";
@@ -38,7 +38,68 @@ const rules: RenderRules = {
   fence: renderCodeBlock,
 };
 
-export function AssistantResponse({ content }: { content: string }) {
+/**
+ * Smoothly reveals incoming tokens for the active streaming bubble (never replays historical messages).
+ * Prevents sudden 32-token jumps on fast models while keeping up cleanly at 60fps.
+ */
+function useSmoothStreamingText(
+  content: string,
+  streaming: boolean,
+): { text: string; active: boolean } {
+  const everStreamed = useRef(streaming);
+  if (streaming) everStreamed.current = true;
+  const [shown, setShown] = useState(() =>
+    streaming ? Math.min(content.length, 2) : content.length,
+  );
+  const targetRef = useRef(content.length);
+  targetRef.current = content.length;
+
+  useEffect(() => {
+    if (!everStreamed.current) {
+      setShown(content.length);
+      return;
+    }
+    if (shown >= content.length) return;
+    let rafId: number | undefined;
+    let timerId: ReturnType<typeof setTimeout> | undefined;
+    const step = () => {
+      setShown((prev) => {
+        const target = targetRef.current;
+        if (prev >= target) return target;
+        const remaining = target - prev;
+        // Reveal smoothly (~2-4 chars/frame on short bursts, accelerates automatically on long bursts)
+        const delta = Math.max(2, Math.ceil(remaining / 7));
+        return Math.min(target, prev + delta);
+      });
+    };
+    if (typeof requestAnimationFrame === "function") {
+      rafId = requestAnimationFrame(step);
+    } else {
+      timerId = setTimeout(step, 16);
+    }
+    return () => {
+      if (rafId !== undefined && typeof cancelAnimationFrame === "function") {
+        cancelAnimationFrame(rafId);
+      }
+      if (timerId !== undefined) clearTimeout(timerId);
+    };
+  }, [content.length, shown, streaming]);
+
+  if (!everStreamed.current) return { text: content, active: false };
+  let end = Math.min(shown, content.length);
+  if (end < content.length && /[\uD800-\uDBFF]$/.test(content.slice(0, end))) end += 1;
+  const clipped = content.slice(0, end);
+  const active = streaming || end < content.length;
+  return { text: clipped, active };
+}
+
+export function AssistantResponse({
+  content,
+  streaming = false,
+}: {
+  content: string;
+  streaming?: boolean;
+}) {
   useLanguage();
   const [linkError, setLinkError] = useState("");
   const onLinkPress = useCallback((url: string) => {
@@ -49,6 +110,7 @@ export function AssistantResponse({ content }: { content: string }) {
     );
     return false;
   }, []);
+  const { text, active } = useSmoothStreamingText(content, streaming);
   return (
     <>
       <Markdown
@@ -57,7 +119,7 @@ export function AssistantResponse({ content }: { content: string }) {
         rules={rules}
         onLinkPress={onLinkPress}
       >
-        {content}
+        {active ? `${text} ▍` : text}
       </Markdown>
       <ErrorNotice error={linkError} />
     </>

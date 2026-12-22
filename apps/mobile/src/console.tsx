@@ -1,6 +1,7 @@
 import {
   Bell,
   Brain,
+  FlaskConical,
   Globe2,
   Play,
   RefreshCw,
@@ -21,6 +22,7 @@ import type {
   ProactiveWebhookProvider,
 } from "../../../packages/domain/src/proactive";
 import { useAgentWorkspace } from "./agent-workspace";
+import { EvalLabPanel } from "./eval-lab";
 import { t, useLanguage } from "./i18n";
 import {
   Button,
@@ -36,7 +38,7 @@ import {
 } from "./ui";
 import { useWorkspace } from "./workspace";
 
-type ConsoleTab = "memory" | "proactive" | "governance" | "localization";
+type ConsoleTab = "evals" | "memory" | "proactive" | "governance" | "localization";
 
 interface ProactiveStatusResponse {
   enabled: boolean;
@@ -122,7 +124,7 @@ export function ControlConsoleScreen() {
   useLanguage();
   const { api, workspace, refresh: refreshWorkspace, notify } = useWorkspace();
   const { refresh: refreshAgent } = useAgentWorkspace();
-  const [tab, setTab] = useState<ConsoleTab>("memory");
+  const [tab, setTab] = useState<ConsoleTab>("evals");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -207,6 +209,7 @@ export function ControlConsoleScreen() {
   }
 
   const tabs: Array<{ id: ConsoleTab; label: string; icon: typeof Brain }> = [
+    { id: "evals", label: "Eval Lab", icon: FlaskConical },
     { id: "memory", label: "Memory & Context", icon: Brain },
     { id: "proactive", label: "Proactive & Push", icon: Bell },
     { id: "governance", label: "Governance", icon: ShieldCheck },
@@ -248,6 +251,8 @@ export function ControlConsoleScreen() {
       </View>
 
       <ErrorNotice error={error} />
+
+      {tab === "evals" && <EvalLabPanel />}
 
       {tab === "memory" && (
         <View style={{ gap: 16 }}>
