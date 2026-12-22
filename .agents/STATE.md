@@ -2,7 +2,24 @@
 
 最近核对日期为 2026-12-22，核对者 Antigravity。本文件用于多 Agent 与用户轮流接手，每完成一个可验证步骤后更新。
 
-## 最新交接：W3 `LLM Wiki` 多步编译、双向反链、stub 自愈与外部 `nvk/llm-wiki` Vault 同步
+## 最新交接：U1 Muse 风格桌面 Web 布局重构与私有 `SOUL.md` / `MEMORY.md` 上线（`192.168.5.7:8081`）
+
+- 按用户提供的 5 张 Muse 桌面参考图完成桌面 Web 端重构（手机端 `< 960px` 暂保持不变待后续规划），并保留开源代码零隐私泄露：
+  - **默认极简画布（`apps/mobile/App.tsx`）**：左侧 `56px` 细图标栏（`聊天 / 搜索 / 动态 / 点子 / 目标` + 分隔线 + `资源库 / 创建空间占位弹窗` + 底部 `设置`，按用户要求移除 `muse互通`、示例空间图标与 `下载`）；去掉重顶栏，改用左上角浮动 `[≡ 聊天]` 胶囊与居中浮动 `CapyMate` 圆形头像（**右侧面板默认收起**，点击居中头像展开并隐藏居中头像）；右上角保留精简 `控制台` 胶囊与待办提醒铃铛。
+  - **可折叠左侧会话/搜索抽屉（`apps/mobile/src/desktop-threads-drawer.tsx`）**：点击 `[≡ 聊天]` 或 `搜索` 图标紧贴细栏展开，支持搜索过滤旁聊并联动检索本地邮件/文件、`主聊天`、`旁聊` 新建/重命名/归档。
+  - **右侧陪伴面板（`apps/mobile/src/companion-panel.tsx`）**：默认隐藏，展开后含 4 个子页签 **`动态`（按日期分组可折叠时间线）、`批准`（待审外部写入与近期记录）、`身份`（`CapyMate` + `编辑` 按钮 + 红 `人设` / 蓝 `记忆` 渐变双卡）、`邮件`（收件箱预览）**；修复 `PersonaEditorModal` 保存接口由误用 `POST` 改为 `PUT /api/persona/:kind`。
+  - **两栏圆角设置弹窗（`apps/mobile/src/settings-modal.tsx`）**：左导航含 `通用 / 浏览器 / 连接器 / 权限 / 消息渠道 / 知识库 / 数据与记忆 / 评测看板` 及底部 `退出`。
+  - **聊天与多语言微调**：`apps/mobile/src/chat.tsx` 调整为用户浅蓝 `#C3E4FF` / 助手柔灰 `#F1F1EF` 气泡与轻盈圆角输入框；`apps/mobile/src/locales/zh-CN.ts` 补齐全部新增词条（去除 4 个重复键）。
+- **验证证据**：
+  - `biome check`（6 文件）**0 报错**、`tsc --noEmit`（根项目 + `apps/mobile`）**0 报错**、`i18n.test.ts` + `agent-api.test.ts` **23 / 23 全部通过**。
+  - `EXPO_PUBLIC_API_URL=same-origin` 重新导出 `artifacts/web-dist-docker`（`2,058 模块 / 3.45 MB`，`index-24156a08af13db06d24555e57cc295c7.js`）。
+- **远端 `192.168.5.7:8081` 部署与私密导入验收（零个人数据入库/入 Git）**：
+  - 单会话 SFTP 上传 + `web-dist` 原子替换 + `sudo docker compose up -d --build` 通过（`openfuse-api-1 Healthy`、`openfuse-web-1 Up`，Dify 11 容器保持 `Up 7 hours` 未受影响）。
+  - 经认证 `PUT /api/persona/{soul,memory}` 将用户粘贴的 `SOUL.md`（`763` 字符）与 `MEMORY.md`（`13,671` 字符）仅写入服务器私密数据卷 `/home-nv1/2024ldk/openfuse-data/persona/<ownerHash>/`（未入 Git），并将线上身份名更新为 `CapyMate`；未认证 `GET /api/persona` 返回 **`401`**。
+  - 本机直连探针（`--noproxy "*"`）：`WIN_WEB=200`、`WIN_PERSONA_UNAUTH=401`、`/api/health` → `{"ok":true,"mode":"live","agentConfigured":true,"browserConfigured":false}`；远端磁盘 `/` 剩 `12G`、`/home-nv1` 剩 `153G`。
+  - 备注：`conversation.ts` 运行时注入上限为 `SOUL.md` 前 `3,000` 字符、`MEMORY.md` 前 `8,000` 字符（磁盘与编辑弹窗保留完整全文）。
+
+## 前一里程碑：W3 `LLM Wiki` 多步编译、双向反链、stub 自愈与外部 `nvk/llm-wiki` Vault 同步
 
 - 基于 `0eb5059`（W2）吸收 `nvk/llm-wiki`（`llm-wiki.net`）核心优势并保留代码级硬安全约束：
   - `ingest()` 升级为 **4 步编译管线**：① 检索并读取最多 3 篇相关旧页全文摘要（各限 2,500 chars）传入 LLM 编译；② 生成/更新主题与实体页并检测冲突（保留 `> [!warning] 冲突待确认`）；③ 自动在被引用旧页织入 `## 反向关联` 双向 `[[wikilink]]`；④ 可选 `createStubEntities` 为未解析双链创建轻量 stub 实体页并立即执行 `lint()` 记入 `wiki/log.md` 与 `compileStats`。

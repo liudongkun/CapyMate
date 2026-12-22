@@ -657,15 +657,15 @@ export function ChatScreen({
                   <View
                     style={{
                       paddingHorizontal: 16,
-                      paddingVertical: 13,
-                      borderRadius: 22,
-                      borderBottomRightRadius: user ? 7 : 22,
-                      borderBottomLeftRadius: user ? 22 : 7,
-                      backgroundColor: user ? colors.blue : "#EEEEF0",
+                      paddingVertical: 12,
+                      borderRadius: 20,
+                      borderBottomRightRadius: user ? 7 : 20,
+                      borderBottomLeftRadius: user ? 20 : 7,
+                      backgroundColor: user ? "#C3E4FF" : "#F1F1EF",
                     }}
                   >
                     {user ? (
-                      <Text selectable style={[s.text, { fontSize: 16, lineHeight: 24 }]}>
+                      <Text selectable style={[s.text, { fontSize: 15, lineHeight: 23 }]}>
                         {t(text)}
                       </Text>
                     ) : (
@@ -937,15 +937,16 @@ export function ChatScreen({
         <View
           style={{
             backgroundColor: "#FFF",
-            borderRadius: 32,
+            borderRadius: 28,
             borderWidth: 1,
-            borderColor: focused ? "#C7E4F9" : "#EEF0F2",
-            padding: 8,
+            borderColor: focused ? "#C7E4F9" : "#E8EAEB",
+            paddingHorizontal: 8,
+            paddingVertical: 5,
             shadowColor: "#18384B",
-            shadowOpacity: focused ? 0.1 : 0.06,
-            shadowRadius: 20,
+            shadowOpacity: focused ? 0.1 : 0.05,
+            shadowRadius: 18,
             shadowOffset: { width: 0, height: 4 },
-            elevation: 4,
+            elevation: 3,
           }}
         >
           {attachments.length > 0 && (

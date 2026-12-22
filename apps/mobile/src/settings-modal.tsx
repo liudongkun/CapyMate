@@ -1,0 +1,601 @@
+import {
+  BookOpen,
+  Database,
+  ExternalLink,
+  FlaskConical,
+  Globe,
+  Hand,
+  LogOut,
+  MessageSquare,
+  Plug,
+  Settings,
+  X,
+} from "lucide-react-native";
+import { useEffect, useState } from "react";
+import { Linking, Modal, Platform, Pressable, ScrollView, Text, View } from "react-native";
+import type { PermissionTier } from "../../../packages/domain/src/governance";
+import type { WikiOverview } from "../../../packages/domain/src/wiki";
+import { useAgentWorkspace } from "./agent-workspace";
+import { setLanguage, t, useLanguage } from "./i18n";
+import { ConnectionsScreen } from "./screens";
+import { Button, CheckRow, colors, ErrorNotice, Field, Mascot, s } from "./ui";
+import { useWorkspace } from "./workspace";
+
+export type SettingsTab =
+  | "general"
+  | "browser"
+  | "connectors"
+  | "permissions"
+  | "channels"
+  | "wiki"
+  | "data"
+  | "evals";
+
+const menuItems: Array<{
+  id: SettingsTab;
+  label: string;
+  icon: typeof Settings;
+}> = [
+  { id: "general", label: "General", icon: Settings },
+  { id: "browser", label: "Browser", icon: Globe },
+  { id: "connectors", label: "Connectors", icon: Plug },
+  { id: "permissions", label: "Permissions", icon: Hand },
+  { id: "channels", label: "Message channels", icon: MessageSquare },
+  { id: "wiki", label: "Knowledge Wiki", icon: BookOpen },
+  { id: "data", label: "Data & memory", icon: Database },
+  { id: "evals", label: "Eval dashboard", icon: FlaskConical },
+];
+
+export function SettingsModal({
+  visible,
+  initialTab = "general",
+  onClose,
+  onSignOut,
+  onOpenPersona,
+}: {
+  visible: boolean;
+  initialTab?: SettingsTab;
+  onClose: () => void;
+  onSignOut: () => void;
+  onOpenPersona: (kind: "soul" | "memory") => void;
+}) {
+  const language = useLanguage();
+  const { workspace, api, navigate, open, notify } = useWorkspace();
+  const { data, mutate } = useAgentWorkspace();
+  const [tab, setTab] = useState<SettingsTab>(initialTab);
+  const [name, setName] = useState(data?.identity.name || "CapyMate");
+  const [tone, setTone] = useState(data?.identity.tone || "warm");
+  const [avatar, setAvatar] = useState(data?.identity.avatar || "sky");
+  const [showChatUpdates, setShowChatUpdates] = useState(data?.identity.showChatUpdates !== false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [wiki, setWiki] = useState<WikiOverview | null>(null);
+  const [policySummary, setPolicySummary] = useState<{
+    total: number;
+    byTier: Record<PermissionTier, string[]>;
+  } | null>(null);
+
+  useEffect(() => {
+    if (visible) {
+      setTab(initialTab);
+      setError("");
+    }
+  }, [visible, initialTab]);
+
+  useEffect(() => {
+    if (data?.identity) {
+      setName(data.identity.name);
+      setTone(data.identity.tone);
+      setAvatar(data.identity.avatar || "sky");
+      setShowChatUpdates(data.identity.showChatUpdates !== false);
+    }
+  }, [
+    data?.identity.name,
+    data?.identity.tone,
+    data?.identity.avatar,
+    data?.identity.showChatUpdates,
+  ]);
+
+  useEffect(() => {
+    if (!visible) return;
+    if (tab === "wiki") {
+      void api
+        .request<WikiOverview>("/api/wiki/overview")
+        .then(setWiki)
+        .catch(() => setWiki(null));
+    } else if (tab === "permissions") {
+      void api
+        .request<{ total: number; byTier: Record<PermissionTier, string[]> }>(
+          "/api/governance/policy",
+        )
+        .then(setPolicySummary)
+        .catch(() => setPolicySummary(null));
+    }
+  }, [api, tab, visible]);
+
+  async function saveIdentity() {
+    setBusy(true);
+    setError("");
+    try {
+      await mutate("/identity", { name: name.trim(), tone, avatar, showChatUpdates });
+      notify(t("Preferences saved."));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function jumpToConsole() {
+    onClose();
+    navigate("console");
+  }
+
+  function openEvalDashboard() {
+    if (Platform.OS === "web" && typeof window !== "undefined") {
+      window.open("/eval-dashboard", "_blank", "noopener,noreferrer");
+      return;
+    }
+    void Linking.openURL(api.url("/eval-dashboard"));
+  }
+
+  const activeLabel = menuItems.find((item) => item.id === tab)?.label || "General";
+
+  return (
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+      <Pressable
+        onPress={onClose}
+        style={{
+          flex: 1,
+          backgroundColor: "rgba(17,25,28,0.28)",
+          justifyContent: "center",
+          alignItems: "center",
+          padding: 24,
+        }}
+      >
+        <Pressable
+          onPress={() => {}}
+          style={{
+            width: "100%",
+            maxWidth: 790,
+            height: 610,
+            maxHeight: "90%",
+            borderRadius: 24,
+            backgroundColor: "#FFFFFF",
+            overflow: "hidden",
+            flexDirection: "row",
+            borderWidth: 1,
+            borderColor: "#E9EBEE",
+            shadowColor: "#11191C",
+            shadowOffset: { width: 0, height: 18 },
+            shadowOpacity: 0.14,
+            shadowRadius: 42,
+            elevation: 8,
+          }}
+        >
+          <View
+            style={{
+              width: 204,
+              backgroundColor: "#FAFAFA",
+              borderRightWidth: 1,
+              borderRightColor: "#EFEFEF",
+              paddingHorizontal: 12,
+              paddingVertical: 18,
+              justifyContent: "space-between",
+            }}
+          >
+            <View style={{ gap: 4 }}>
+              <Text
+                style={{
+                  fontSize: 16,
+                  fontWeight: "700",
+                  color: colors.text,
+                  paddingHorizontal: 10,
+                  marginBottom: 10,
+                }}
+              >
+                {t("Settings")}
+              </Text>
+              {menuItems.map((item) => {
+                const active = tab === item.id;
+                return (
+                  <Pressable
+                    key={item.id}
+                    accessibilityRole="tab"
+                    accessibilityState={{ selected: active }}
+                    onPress={() => setTab(item.id)}
+                    style={({ pressed }) => ({
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: 10,
+                      paddingHorizontal: 11,
+                      height: 36,
+                      borderRadius: 10,
+                      backgroundColor: active ? "#ECEEEF" : pressed ? "#F2F3F4" : "transparent",
+                    })}
+                  >
+                    <item.icon
+                      size={16}
+                      strokeWidth={active ? 2 : 1.75}
+                      color={active ? colors.text : colors.muted}
+                    />
+                    <Text
+                      style={{
+                        fontSize: 13.5,
+                        fontWeight: active ? "600" : "500",
+                        color: active ? colors.text : "#4B5459",
+                      }}
+                    >
+                      {t(item.label)}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => {
+                onClose();
+                onSignOut();
+              }}
+              style={({ pressed }) => ({
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 10,
+                paddingHorizontal: 11,
+                height: 36,
+                borderRadius: 10,
+                backgroundColor: pressed ? "#F2F3F4" : "transparent",
+              })}
+            >
+              <LogOut size={16} color={colors.muted} />
+              <Text style={{ fontSize: 13.5, fontWeight: "500", color: colors.muted }}>
+                {t("Sign out")}
+              </Text>
+            </Pressable>
+          </View>
+
+          <View style={{ flex: 1, minWidth: 0, backgroundColor: "#FFFFFF" }}>
+            <View
+              style={{
+                height: 58,
+                paddingHorizontal: 24,
+                flexDirection: "row",
+                alignItems: "center",
+                justifyContent: "space-between",
+              }}
+            >
+              <Text style={{ fontSize: 17, fontWeight: "700", color: colors.text }}>
+                {t(activeLabel)}
+              </Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={t("Close")}
+                onPress={onClose}
+                style={({ pressed }) => ({
+                  width: 32,
+                  height: 32,
+                  borderRadius: 16,
+                  backgroundColor: pressed ? "#ECEEEF" : "#F5F6F7",
+                  alignItems: "center",
+                  justifyContent: "center",
+                })}
+              >
+                <X size={16} color={colors.text} />
+              </Pressable>
+            </View>
+
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              contentContainerStyle={{ paddingHorizontal: 24, paddingBottom: 24, gap: 14 }}
+            >
+              <ErrorNotice error={error} />
+
+              {tab === "general" && (
+                <>
+                  <View
+                    style={{
+                      backgroundColor: "#F6F6F7",
+                      borderRadius: 16,
+                      padding: 16,
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: 14,
+                    }}
+                  >
+                    <Mascot size={46} variant={avatar} />
+                    <View style={{ flex: 1, gap: 2 }}>
+                      <Text style={{ fontSize: 14.5, fontWeight: "600", color: colors.text }}>
+                        {t(data?.identity.name || "CapyMate")}
+                      </Text>
+                      <Text style={s.small}>
+                        {workspace.mode === "live"
+                          ? t("Self-hosted live workspace")
+                          : t("Sample mode")}
+                        {" · "}
+                        {workspace.profile.name}
+                      </Text>
+                    </View>
+                  </View>
+
+                  <View
+                    style={{
+                      backgroundColor: "#F6F6F7",
+                      borderRadius: 16,
+                      padding: 16,
+                      gap: 10,
+                    }}
+                  >
+                    <Text style={{ fontSize: 13.5, fontWeight: "600", color: colors.text }}>
+                      {t("Language")}
+                    </Text>
+                    <View style={[s.row, { gap: 8 }]}>
+                      {(
+                        [
+                          { id: "zh-CN", label: "简体中文" },
+                          { id: "en", label: "English" },
+                        ] as const
+                      ).map((item) => {
+                        const selected = language === item.id;
+                        return (
+                          <Pressable
+                            key={item.id}
+                            accessibilityRole="radio"
+                            accessibilityState={{ checked: selected }}
+                            disabled={busy}
+                            onPress={() => {
+                              setBusy(true);
+                              setError("");
+                              void setLanguage(item.id)
+                                .catch(() =>
+                                  setError("Language preferences cannot be saved on this device."),
+                                )
+                                .finally(() => setBusy(false));
+                            }}
+                            style={{
+                              paddingHorizontal: 14,
+                              height: 34,
+                              borderRadius: 17,
+                              justifyContent: "center",
+                              backgroundColor: selected ? "#FFFFFF" : "transparent",
+                              borderWidth: 1,
+                              borderColor: selected ? "#D5DBE0" : "transparent",
+                            }}
+                          >
+                            <Text
+                              style={{
+                                fontSize: 13,
+                                fontWeight: selected ? "600" : "500",
+                                color: colors.text,
+                              }}
+                            >
+                              {item.label}
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+                  </View>
+
+                  <View
+                    style={{
+                      backgroundColor: "#F6F6F7",
+                      borderRadius: 16,
+                      padding: 16,
+                      gap: 12,
+                    }}
+                  >
+                    <Text style={{ fontSize: 13.5, fontWeight: "600", color: colors.text }}>
+                      {t("Identity & tone")}
+                    </Text>
+                    <View style={[s.row, { gap: 12 }]}>
+                      {(["sky", "sand", "lilac"] as const).map((item) => (
+                        <Pressable
+                          key={item}
+                          accessibilityRole="radio"
+                          accessibilityState={{ checked: avatar === item }}
+                          onPress={() => setAvatar(item)}
+                          style={{
+                            padding: 5,
+                            borderRadius: 20,
+                            backgroundColor: avatar === item ? "#FFFFFF" : "transparent",
+                            borderWidth: 1,
+                            borderColor: avatar === item ? "#C7E4F9" : "transparent",
+                          }}
+                        >
+                          <Mascot size={46} variant={item} />
+                        </Pressable>
+                      ))}
+                    </View>
+                    <Field label={t("Name")} value={name} onChangeText={setName} />
+                    <View style={[s.row, { gap: 8 }]}>
+                      {(["warm", "concise", "thoughtful"] as const).map((item) => (
+                        <Button
+                          key={item}
+                          small
+                          primary={tone === item}
+                          onPress={() => setTone(item)}
+                        >
+                          {t(
+                            item === "warm"
+                              ? "Warm"
+                              : item === "concise"
+                                ? "Concise"
+                                : "Thoughtful",
+                          )}
+                        </Button>
+                      ))}
+                    </View>
+                    <CheckRow
+                      label={t("Show background updates in chat")}
+                      checked={showChatUpdates}
+                      onPress={() => setShowChatUpdates(!showChatUpdates)}
+                    />
+                    <Button
+                      small
+                      primary
+                      busy={busy}
+                      disabled={!name.trim()}
+                      onPress={() => void saveIdentity()}
+                      style={{ alignSelf: "flex-start" }}
+                    >
+                      {t("Save preferences")}
+                    </Button>
+                  </View>
+                </>
+              )}
+
+              {tab === "browser" && (
+                <View
+                  style={{ backgroundColor: "#F6F6F7", borderRadius: 16, padding: 18, gap: 12 }}
+                >
+                  <Text style={{ fontSize: 14, fontWeight: "600", color: colors.text }}>
+                    {t("Agent computer")}
+                  </Text>
+                  <Text style={s.muted}>
+                    {t("Persistent browser sessions")} ·{" "}
+                    {t("Active sessions: {0}", {
+                      0: workspace.browsers.filter((b) => b.status === "active").length,
+                    })}
+                  </Text>
+                  <Button
+                    small
+                    onPress={() => {
+                      onClose();
+                      open({ type: "computer" });
+                    }}
+                    style={{ alignSelf: "flex-start" }}
+                  >
+                    {t("Open agent computer")}
+                  </Button>
+                </View>
+              )}
+
+              {tab === "connectors" && <ConnectionsScreen />}
+
+              {tab === "permissions" && (
+                <View
+                  style={{ backgroundColor: "#F6F6F7", borderRadius: 16, padding: 18, gap: 12 }}
+                >
+                  <Text style={{ fontSize: 14, fontWeight: "600", color: colors.text }}>
+                    {t("Four-tier tool governance")}
+                  </Text>
+                  <Text style={s.muted}>
+                    {policySummary
+                      ? t("Registered tools: {0}", { 0: policySummary.total })
+                      : t("External writes always pause for approval and version verification.")}
+                  </Text>
+                  <Button small onPress={jumpToConsole} style={{ alignSelf: "flex-start" }}>
+                    {t("Open Console & Eval Lab")}
+                  </Button>
+                </View>
+              )}
+
+              {tab === "channels" && (
+                <View
+                  style={{ backgroundColor: "#F6F6F7", borderRadius: 16, padding: 18, gap: 12 }}
+                >
+                  <Text style={{ fontSize: 14, fontWeight: "600", color: colors.text }}>
+                    {t("Proactive push & webhooks")}
+                  </Text>
+                  <Text style={s.muted}>
+                    {t("Configure Feishu, WeCom, DingTalk, or generic signed webhooks in Console.")}
+                  </Text>
+                  <Button small onPress={jumpToConsole} style={{ alignSelf: "flex-start" }}>
+                    {t("Manage channels")}
+                  </Button>
+                </View>
+              )}
+
+              {tab === "wiki" && (
+                <View
+                  style={{ backgroundColor: "#F6F6F7", borderRadius: 16, padding: 18, gap: 12 }}
+                >
+                  <Text style={{ fontSize: 14, fontWeight: "600", color: colors.text }}>
+                    {wiki?.enabled ? t("Plugin enabled") : t("Plugin disabled")}
+                  </Text>
+                  <Text style={s.muted}>
+                    {t("Raw sources: {0}", { 0: wiki?.totalRaw ?? 0 })} ·{" "}
+                    {t("Compiled pages: {0}", { 0: wiki?.totalPages ?? 0 })}
+                  </Text>
+                  <Button small onPress={jumpToConsole} style={{ alignSelf: "flex-start" }}>
+                    {t("Open Knowledge Wiki")}
+                  </Button>
+                </View>
+              )}
+
+              {tab === "data" && (
+                <View style={{ gap: 12 }}>
+                  <View
+                    style={{ backgroundColor: "#F6F6F7", borderRadius: 16, padding: 18, gap: 10 }}
+                  >
+                    <Text style={{ fontSize: 14, fontWeight: "600", color: colors.text }}>
+                      {t("SOUL.md & MEMORY.md")}
+                    </Text>
+                    <Text style={s.muted}>
+                      {t(
+                        "Stored privately in your server data volume and never committed to Git. Tap either card to inspect or edit.",
+                      )}
+                    </Text>
+                    <View style={[s.row, { gap: 8 }]}>
+                      <Button
+                        small
+                        onPress={() => {
+                          onClose();
+                          onOpenPersona("soul");
+                        }}
+                      >
+                        {t("Edit SOUL.md")}
+                      </Button>
+                      <Button
+                        small
+                        onPress={() => {
+                          onClose();
+                          onOpenPersona("memory");
+                        }}
+                      >
+                        {t("Edit MEMORY.md")}
+                      </Button>
+                    </View>
+                  </View>
+                  <View
+                    style={{ backgroundColor: "#F6F6F7", borderRadius: 16, padding: 18, gap: 10 }}
+                  >
+                    <Text style={{ fontSize: 14, fontWeight: "600", color: colors.text }}>
+                      {t("Structured memory entries: {0}", { 0: data?.memories.length ?? 0 })}
+                    </Text>
+                    <Button small onPress={jumpToConsole} style={{ alignSelf: "flex-start" }}>
+                      {t("Inspect memory budget")}
+                    </Button>
+                  </View>
+                </View>
+              )}
+
+              {tab === "evals" && (
+                <View
+                  style={{ backgroundColor: "#F6F6F7", borderRadius: 16, padding: 18, gap: 12 }}
+                >
+                  <Text style={{ fontSize: 14, fontWeight: "600", color: colors.text }}>
+                    {t("CapyMate Eval Dashboard")}
+                  </Text>
+                  <Text style={s.muted}>
+                    {t("Inspect real TTFT, TPOT, KV-Cache hit curves, traces, and suite scores.")}
+                  </Text>
+                  <View style={[s.row, { gap: 8 }]}>
+                    <Button small primary icon={ExternalLink} onPress={openEvalDashboard}>
+                      {t("Open /eval-dashboard")}
+                    </Button>
+                    <Button small onPress={jumpToConsole}>
+                      {t("Open in Console")}
+                    </Button>
+                  </View>
+                </View>
+              )}
+            </ScrollView>
+          </View>
+        </Pressable>
+      </Pressable>
+    </Modal>
+  );
+}

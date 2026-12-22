@@ -2,21 +2,25 @@ import { StatusBar } from "expo-status-bar";
 import {
   Bell,
   Check,
+  Equal,
+  FileText,
   FlaskConical,
+  LayoutGrid,
   Lightbulb,
   type LucideIcon,
   Menu,
   MessageCircle,
-  PanelRight,
-  PanelsTopLeft,
+  Search,
   Shapes,
   SquareCheck,
+  SquarePlus,
   X,
 } from "lucide-react-native";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   AppState,
+  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -37,14 +41,16 @@ import { AgentWorkspaceProvider, useAgentWorkspace } from "./src/agent-workspace
 import { API_URL, createSession, FuseApi } from "./src/api";
 import { ChatScreen, WorkspaceTools } from "./src/chat";
 import { ChatClientProvider } from "./src/chat-client";
-import { CompanionPanel } from "./src/companion-panel";
+import { CompanionPanel, type PersonaEditKind, PersonaEditorModal } from "./src/companion-panel";
 import { ComputerEntry } from "./src/computer";
 import { ComputerDraftProvider } from "./src/computer-drafts";
 import { ControlConsoleScreen } from "./src/console";
+import { DesktopThreadsDrawer } from "./src/desktop-threads-drawer";
 import { Details } from "./src/details";
 import { initializeLanguage, t, useLanguage } from "./src/i18n";
 import { InterviewsScreen } from "./src/interviews";
 import { BrowserScreen, CalendarScreen, FilesScreen, MailScreen } from "./src/screens";
+import { SettingsModal } from "./src/settings-modal";
 import { SpacesScreen } from "./src/spaces";
 import { ThreadsProvider, ThreadsSheet, useFuseThread } from "./src/threads";
 import { Button, Card, colors, ErrorNotice, Field, IconButton, Mascot, s } from "./src/ui";
@@ -52,10 +58,15 @@ import { type Detail, useWorkspace, WorkspaceContext } from "./src/workspace";
 
 const nav: { id: Section; label: string; icon: LucideIcon }[] = [
   { id: "chat", label: "Chat", icon: MessageCircle },
-  { id: "activity", label: "Activity", icon: PanelsTopLeft },
+  { id: "activity", label: "Activity", icon: FileText },
   { id: "ideas", label: "Ideas", icon: Lightbulb },
   { id: "goals", label: "Goals", icon: SquareCheck },
-  { id: "apps", label: "Apps", icon: Shapes },
+  { id: "apps", label: "Library", icon: Shapes },
+];
+const desktopTopNav: { id: Section; label: string; icon: LucideIcon }[] = [
+  { id: "activity", label: "Activity", icon: FileText },
+  { id: "ideas", label: "Ideas", icon: Lightbulb },
+  { id: "goals", label: "Goals", icon: SquareCheck },
 ];
 const titles: Partial<Record<Section, { title: string; subtitle: string }>> = {
   spaces: { title: "Spaces", subtitle: "Your saved pages and mini apps." },
@@ -118,7 +129,7 @@ export default function App() {
       <StatusBar style="dark" />
       {token ? (
         <ChatClientProvider apiUrl={API_URL} token={token}>
-          <WorkspaceApp token={token} />
+          <WorkspaceApp token={token} onSignOut={() => setToken("")} />
         </ChatClientProvider>
       ) : (
         <SafeAreaView
@@ -192,7 +203,7 @@ function initialSection(): Section {
   return "chat";
 }
 
-function WorkspaceApp({ token }: { token: string }) {
+function WorkspaceApp({ token, onSignOut }: { token: string; onSignOut: () => void }) {
   useLanguage();
   const api = useMemo(() => new FuseApi(token), [token]);
   const [workspace, setWorkspace] = useState<Workspace>();
@@ -272,6 +283,7 @@ function WorkspaceApp({ token }: { token: string }) {
               clearToast={() => setToast("")}
               error={error}
               prompt={prompt}
+              onSignOut={onSignOut}
             />
           </ThreadsProvider>
         </ComputerDraftProvider>
@@ -285,12 +297,14 @@ function WorkspaceShell({
   clearToast,
   error,
   prompt,
+  onSignOut,
 }: {
   detail?: Detail;
   toast: string;
   clearToast: () => void;
   error: string;
   prompt?: { id: number; text: string };
+  onSignOut: () => void;
 }) {
   useLanguage();
   const { workspace, section, navigate, open } = useWorkspace();
@@ -305,10 +319,15 @@ function WorkspaceShell({
     enabled: richThreads,
   } = useFuseThread();
   const [threadsOpen, setThreadsOpen] = useState(false);
-  const [inspectorOpen, setInspectorOpen] = useState(true);
+  const [focusDrawerSearch, setFocusDrawerSearch] = useState(false);
+  const [inspectorOpen, setInspectorOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [spacePlaceholderOpen, setSpacePlaceholderOpen] = useState(false);
+  const [personaEditKind, setPersonaEditKind] = useState<PersonaEditKind>(null);
+  const [personaRefreshToken, setPersonaRefreshToken] = useState(0);
   const { width } = useWindowDimensions();
   const desktop = width >= 960;
-  const showInspector = width >= 1120 && inspectorOpen;
+  const showInspector = desktop && inspectorOpen;
   const pending =
     (data?.notifications.filter((n) => !n.read).length || 0) +
     workspace.actions.filter((a) => a.status === "awaiting_review").length;
@@ -361,169 +380,349 @@ function WorkspaceShell({
   return (
     <>
       <WorkspaceTools />
-      <SafeAreaView style={{ flex: 1, backgroundColor: colors.canvas }} edges={["top", "bottom"]}>
+      <SafeAreaView
+        style={{ flex: 1, backgroundColor: desktop ? "#FFFFFF" : colors.canvas }}
+        edges={["top", "bottom"]}
+      >
         <View style={{ flex: 1, flexDirection: desktop ? "row" : "column" }}>
           {desktop && (
             <View
               style={{
-                width: 62,
-                backgroundColor: "#FFFFFF",
+                width: 56,
+                backgroundColor: "#FAFAFA",
                 borderRightWidth: 1,
-                borderRightColor: colors.line,
+                borderRightColor: "#ECEEEF",
                 alignItems: "center",
                 justifyContent: "space-between",
                 paddingVertical: 14,
               }}
             >
               <View style={{ alignItems: "center", gap: 6 }}>
+                <View style={{ height: 40 }} />
+                <Pressable
+                  accessibilityRole="tab"
+                  accessibilityLabel={t("Chat")}
+                  accessibilityState={{ selected: section === "chat" }}
+                  onPress={() => navigate("chat")}
+                  style={({ pressed }) => ({
+                    width: 38,
+                    height: 38,
+                    borderRadius: 19,
+                    alignItems: "center",
+                    justifyContent: "center",
+                    backgroundColor:
+                      section === "chat" ? "#ECEEEF" : pressed ? "#F1F2F3" : "transparent",
+                  })}
+                >
+                  <MessageCircle
+                    size={19}
+                    strokeWidth={section === "chat" ? 2.1 : 1.75}
+                    color={section === "chat" ? colors.text : "#4B5459"}
+                  />
+                </Pressable>
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel={t(agentName)}
-                  onPress={() => navigate("chat")}
-                  style={{ marginBottom: 10 }}
+                  accessibilityLabel={t("Search")}
+                  onPress={() => {
+                    setFocusDrawerSearch(true);
+                    setThreadsOpen(true);
+                  }}
+                  style={({ pressed }) => ({
+                    width: 38,
+                    height: 38,
+                    borderRadius: 19,
+                    alignItems: "center",
+                    justifyContent: "center",
+                    backgroundColor: pressed ? "#F1F2F3" : "transparent",
+                  })}
                 >
-                  <Mascot size={36} variant={data?.identity.avatar} />
+                  <Search size={19} strokeWidth={1.75} color="#4B5459" />
                 </Pressable>
-                {[...nav, { id: "console" as Section, label: "Console", icon: FlaskConical }].map(
-                  (item) => {
-                    const active =
-                      section === item.id ||
-                      (item.id === "apps" && utility && section !== "console");
-                    return (
-                      <Pressable
-                        key={item.id}
-                        accessibilityRole="tab"
-                        accessibilityLabel={t(item.label)}
-                        accessibilityState={{ selected: active }}
-                        onPress={() => navigate(item.id)}
-                        style={({ pressed }) => ({
-                          width: 42,
-                          height: 42,
-                          borderRadius: 13,
-                          alignItems: "center",
-                          justifyContent: "center",
-                          backgroundColor: active ? "#EEF2F6" : "transparent",
-                          opacity: pressed ? 0.7 : 1,
-                        })}
-                      >
-                        <item.icon
-                          size={20}
-                          strokeWidth={active ? 2.1 : 1.75}
-                          color={active ? colors.text : colors.muted}
-                        />
-                      </Pressable>
-                    );
-                  },
-                )}
+                {desktopTopNav.map((item) => {
+                  const active = section === item.id;
+                  return (
+                    <Pressable
+                      key={item.id}
+                      accessibilityRole="tab"
+                      accessibilityLabel={t(item.label)}
+                      accessibilityState={{ selected: active }}
+                      onPress={() => navigate(item.id)}
+                      style={({ pressed }) => ({
+                        width: 38,
+                        height: 38,
+                        borderRadius: 19,
+                        alignItems: "center",
+                        justifyContent: "center",
+                        backgroundColor: active ? "#ECEEEF" : pressed ? "#F1F2F3" : "transparent",
+                      })}
+                    >
+                      <item.icon
+                        size={19}
+                        strokeWidth={active ? 2.1 : 1.75}
+                        color={active ? colors.text : "#4B5459"}
+                      />
+                    </Pressable>
+                  );
+                })}
+
+                <View
+                  style={{
+                    width: 20,
+                    height: 1,
+                    backgroundColor: "#E5E7EB",
+                    marginVertical: 6,
+                  }}
+                />
+
+                <Pressable
+                  accessibilityRole="tab"
+                  accessibilityLabel={t("Library")}
+                  accessibilityState={{
+                    selected: section === "apps" || (utility && section !== "console"),
+                  }}
+                  onPress={() => navigate("apps")}
+                  style={({ pressed }) => ({
+                    width: 38,
+                    height: 38,
+                    borderRadius: 19,
+                    alignItems: "center",
+                    justifyContent: "center",
+                    backgroundColor:
+                      section === "apps" || (utility && section !== "console")
+                        ? "#ECEEEF"
+                        : pressed
+                          ? "#F1F2F3"
+                          : "transparent",
+                  })}
+                >
+                  <LayoutGrid
+                    size={19}
+                    strokeWidth={
+                      section === "apps" || (utility && section !== "console") ? 2.1 : 1.75
+                    }
+                    color={
+                      section === "apps" || (utility && section !== "console")
+                        ? colors.text
+                        : "#4B5459"
+                    }
+                  />
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={t("Create space")}
+                  onPress={() => setSpacePlaceholderOpen(true)}
+                  style={({ pressed }) => ({
+                    width: 38,
+                    height: 38,
+                    borderRadius: 19,
+                    alignItems: "center",
+                    justifyContent: "center",
+                    backgroundColor: pressed ? "#F1F2F3" : "transparent",
+                  })}
+                >
+                  <SquarePlus size={19} strokeWidth={1.75} color="#4B5459" />
+                </Pressable>
               </View>
+
               <View style={{ alignItems: "center", gap: 6 }}>
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel={t("Open conversations and menu")}
-                  onPress={() => setThreadsOpen(true)}
-                  style={{
-                    width: 40,
-                    height: 40,
-                    borderRadius: 12,
+                  accessibilityLabel={t("Settings")}
+                  onPress={() => setSettingsOpen(true)}
+                  style={({ pressed }) => ({
+                    width: 38,
+                    height: 38,
+                    borderRadius: 19,
                     alignItems: "center",
                     justifyContent: "center",
-                  }}
+                    backgroundColor: settingsOpen || pressed ? "#ECEEEF" : "transparent",
+                  })}
                 >
-                  <Menu size={20} color={colors.muted} />
+                  <Equal size={19} strokeWidth={1.9} color="#4B5459" />
                 </Pressable>
-                <View>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={t("Notifications, {0} unread or pending", { "0": pending })}
-                    onPress={() => open({ type: "notifications" })}
-                    style={{
-                      width: 40,
-                      height: 40,
-                      borderRadius: 12,
-                      alignItems: "center",
-                      justifyContent: "center",
-                    }}
-                  >
-                    <Bell size={20} color={colors.muted} />
-                  </Pressable>
-                  {pending > 0 && (
-                    <View
-                      pointerEvents="none"
-                      style={{
-                        width: 7,
-                        height: 7,
-                        borderRadius: 4,
-                        position: "absolute",
-                        top: 8,
-                        right: 9,
-                        backgroundColor: colors.blueDark,
-                      }}
-                    />
-                  )}
-                </View>
               </View>
             </View>
           )}
 
-          <View style={{ flex: 1, minWidth: 0, backgroundColor: colors.canvas }}>
+          {desktop && threadsOpen && (
+            <DesktopThreadsDrawer
+              focusSearch={focusDrawerSearch}
+              onClose={() => {
+                setThreadsOpen(false);
+                setFocusDrawerSearch(false);
+              }}
+            />
+          )}
+
+          <View
+            style={{
+              flex: 1,
+              minWidth: 0,
+              backgroundColor: desktop ? "#FFFFFF" : colors.canvas,
+            }}
+          >
             {desktop ? (
               <View
                 style={{
-                  height: 56,
-                  borderBottomWidth: 1,
-                  borderBottomColor: colors.line,
-                  paddingHorizontal: 20,
+                  height: section === "chat" ? 72 : 56,
+                  paddingHorizontal: 18,
                   flexDirection: "row",
                   alignItems: "center",
                   justifyContent: "space-between",
                   backgroundColor: "#FFFFFF",
+                  zIndex: 10,
                 }}
               >
-                <View style={[s.row, { gap: 10 }]}>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={t("Open conversations and menu")}
-                    onPress={() => setThreadsOpen(true)}
-                    style={{
-                      width: 34,
-                      height: 34,
-                      borderRadius: 10,
-                      alignItems: "center",
-                      justifyContent: "center",
-                    }}
-                  >
-                    <Menu size={18} color={colors.text} />
-                  </Pressable>
-                  <Text
-                    style={{
-                      fontSize: 15.5,
-                      fontWeight: "600",
-                      color: colors.text,
-                      letterSpacing: -0.2,
-                    }}
-                  >
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={t("Toggle conversations")}
+                  onPress={() => {
+                    setFocusDrawerSearch(false);
+                    setThreadsOpen((prev) => !prev);
+                  }}
+                  style={({ pressed }) => ({
+                    height: 36,
+                    paddingHorizontal: 14,
+                    borderRadius: 18,
+                    backgroundColor: threadsOpen ? "#F0F1F2" : "#FFFFFF",
+                    borderWidth: 1,
+                    borderColor: "#E8EAEC",
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 8,
+                    shadowColor: "#11191C",
+                    shadowOffset: { width: 0, height: 2 },
+                    shadowOpacity: 0.04,
+                    shadowRadius: 8,
+                    opacity: pressed ? 0.78 : 1,
+                  })}
+                >
+                  <Menu size={14} color={colors.text} />
+                  <Text style={{ fontSize: 13.5, fontWeight: "600", color: colors.text }}>
                     {section === "chat" ? t("Chat") : t(title?.title)}
                   </Text>
-                </View>
-                <View style={[s.row, { gap: 8 }]}>
-                  {section === "chat" && <ComputerEntry />}
-                  {width >= 1120 && (
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={t("Toggle companion panel")}
-                      onPress={() => setInspectorOpen((prev) => !prev)}
+                </Pressable>
+
+                {section === "chat" && !showInspector && (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={t("Toggle companion panel")}
+                    onPress={() => setInspectorOpen(true)}
+                    style={({ pressed }) => ({
+                      position: "absolute",
+                      left: 0,
+                      right: 0,
+                      top: 8,
+                      alignItems: "center",
+                      pointerEvents: "box-none",
+                      opacity: pressed ? 0.78 : 1,
+                    })}
+                  >
+                    <View
                       style={{
-                        width: 34,
-                        height: 34,
-                        borderRadius: 10,
                         alignItems: "center",
-                        justifyContent: "center",
-                        backgroundColor: showInspector ? "#F0F1F2" : "transparent",
+                        paddingHorizontal: 12,
+                        paddingVertical: 2,
                       }}
                     >
-                      <PanelRight size={18} color={colors.text} />
+                      <View
+                        style={{
+                          width: 40,
+                          height: 40,
+                          borderRadius: 20,
+                          overflow: "hidden",
+                          backgroundColor: "#F3F4F6",
+                          borderWidth: 1,
+                          borderColor: "#ECEEEF",
+                          alignItems: "center",
+                          justifyContent: "center",
+                        }}
+                      >
+                        <Mascot size={38} variant={data?.identity.avatar} />
+                      </View>
+                      <Text
+                        style={{
+                          fontSize: 11.5,
+                          fontWeight: "600",
+                          color: colors.text,
+                          marginTop: 2,
+                        }}
+                      >
+                        {t(agentName)}
+                      </Text>
+                      {activeTask && (
+                        <Text
+                          numberOfLines={1}
+                          style={{ fontSize: 10.5, color: colors.muted, maxWidth: 180 }}
+                        >
+                          {status}
+                        </Text>
+                      )}
+                    </View>
+                  </Pressable>
+                )}
+
+                <View style={[s.row, { gap: 8 }]}>
+                  {section === "chat" && pending > 0 && (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={t("Notifications, {0} unread or pending", {
+                        "0": pending,
+                      })}
+                      onPress={() => open({ type: "notifications" })}
+                      style={({ pressed }) => ({
+                        height: 36,
+                        width: 36,
+                        borderRadius: 18,
+                        backgroundColor: "#FFFFFF",
+                        borderWidth: 1,
+                        borderColor: "#E8EAEC",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        opacity: pressed ? 0.75 : 1,
+                      })}
+                    >
+                      <Bell size={15} color={colors.text} />
+                      <View
+                        pointerEvents="none"
+                        style={{
+                          width: 7,
+                          height: 7,
+                          borderRadius: 4,
+                          position: "absolute",
+                          top: 7,
+                          right: 8,
+                          backgroundColor: colors.blueDark,
+                        }}
+                      />
                     </Pressable>
                   )}
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={t("Console")}
+                    onPress={() => navigate("console")}
+                    style={({ pressed }) => ({
+                      height: 36,
+                      paddingHorizontal: 13,
+                      borderRadius: 18,
+                      backgroundColor: section === "console" ? "#F0F1F2" : "#FFFFFF",
+                      borderWidth: 1,
+                      borderColor: "#E8EAEC",
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: 6,
+                      shadowColor: "#11191C",
+                      shadowOffset: { width: 0, height: 2 },
+                      shadowOpacity: 0.04,
+                      shadowRadius: 8,
+                      opacity: pressed ? 0.78 : 1,
+                    })}
+                  >
+                    <FlaskConical size={14} color={colors.text} />
+                    <Text style={{ fontSize: 13, fontWeight: "500", color: colors.text }}>
+                      {t("Console")}
+                    </Text>
+                  </Pressable>
                 </View>
               </View>
             ) : (
@@ -632,10 +831,11 @@ function WorkspaceShell({
                   display: section === "chat" ? "flex" : "none",
                   flex: 1,
                   width: "100%",
-                  maxWidth: desktop ? 860 : 760,
+                  maxWidth: desktop ? 780 : 760,
                   alignSelf: "center",
-                  paddingHorizontal: desktop ? 28 : 17,
-                  paddingTop: desktop ? 10 : 0,
+                  paddingHorizontal: desktop ? 24 : 17,
+                  paddingTop: desktop ? 6 : 0,
+                  paddingBottom: desktop ? 14 : 0,
                 }}
               >
                 <AgentStatus />
@@ -724,7 +924,14 @@ function WorkspaceShell({
             )}
           </View>
 
-          {showInspector && <CompanionPanel />}
+          {showInspector && (
+            <CompanionPanel
+              onClose={() => setInspectorOpen(false)}
+              onOpenSettings={() => setSettingsOpen(true)}
+              onEditPersona={(kind) => setPersonaEditKind(kind)}
+              refreshToken={personaRefreshToken}
+            />
+          )}
         </View>
         {!!toast && (
           <View
@@ -755,7 +962,46 @@ function WorkspaceShell({
             </View>
           </View>
         )}
-        {threadsOpen && <ThreadsSheet onClose={() => setThreadsOpen(false)} />}
+        {!desktop && threadsOpen && <ThreadsSheet onClose={() => setThreadsOpen(false)} />}
+        <SettingsModal
+          visible={settingsOpen}
+          onClose={() => setSettingsOpen(false)}
+          onSignOut={onSignOut}
+          onOpenPersona={(kind) => setPersonaEditKind(kind)}
+        />
+        <PersonaEditorModal
+          kind={personaEditKind}
+          onClose={() => setPersonaEditKind(null)}
+          onSaved={() => setPersonaRefreshToken((n) => n + 1)}
+        />
+        <Modal
+          visible={spacePlaceholderOpen}
+          transparent
+          animationType="fade"
+          onRequestClose={() => setSpacePlaceholderOpen(false)}
+        >
+          <Pressable onPress={() => setSpacePlaceholderOpen(false)} style={s.modalShade}>
+            <Pressable
+              onPress={() => {}}
+              style={[s.sheet, { maxWidth: 420, padding: 24, gap: 12, backgroundColor: "#FFFFFF" }]}
+            >
+              <Text style={{ fontSize: 17, fontWeight: "700", color: colors.text }}>
+                {t("Create space")}
+              </Text>
+              <Text style={s.muted}>
+                {t("Custom spaces are paused for now while the design is being decided.")}
+              </Text>
+              <Button
+                small
+                primary
+                onPress={() => setSpacePlaceholderOpen(false)}
+                style={{ alignSelf: "flex-end", marginTop: 4 }}
+              >
+                {t("Got it")}
+              </Button>
+            </Pressable>
+          </Pressable>
+        </Modal>
         {detail && (
           <Details
             key={
