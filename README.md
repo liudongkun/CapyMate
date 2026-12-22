@@ -1,252 +1,163 @@
-  <div align="center">
+# OpenFuse Personal Agent（个人管家二次开发版）
 
-# OpenFuse
+> 本项目基于开源项目 **[CopilotKit/openfuse](https://github.com/CopilotKit/openfuse)**（MIT 协议）深度二次开发。  
+> 原版完整英文说明见 [README.upstream.md](./README.upstream.md)；个人二开变更明细与工程复盘见 [CHANGES_FROM_UPSTREAM.zh-CN.md](./docs/CHANGES_FROM_UPSTREAM.zh-CN.md) 与 [INTERVIEW_PREP_LOG.zh-CN.md](./docs/INTERVIEW_PREP_LOG.zh-CN.md)。
 
-**A personal agent with a browser, terminal, files, and work that keeps going. Compatible with any agent harness.**
+---
 
-Ask for an outcome. Follow the plan, review actions, and come back to the result.
-Built with CopilotKit React Native for iOS, Android, and web.
+## 一、项目定位
 
-[Quick start](#quick-start) · [Demo](#demo) · [Features](#features) · [Architecture](#architecture) · [Docs](docs/README.md) · [Contributing](CONTRIBUTING.md)
+围绕 **「24/7 异步主动感知 · 分层记忆与上下文工程 · 强权限治理与幂等对账 · 国产模型与国内生态 · 全链路观测评测 · 零云端依赖自主可控部署」** 六个方向，将 OpenFuse 改造为可私有化部署的 Personal Agent 工程底座（首个端到端业务闭环为**面试邀约持续跟进、改期、冲突识别、提醒与取消**）。
 
-[![CI](https://github.com/CopilotKit/openfuse/actions/workflows/ci.yml/badge.svg)](https://github.com/CopilotKit/openfuse/actions/workflows/ci.yml)
-[![MIT license](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+> **取舍声明**：通用 OS 级实时 GUI 操作（如连续视频流桌面控制）属于基础模型厂与操作系统的主场，本项目主动保持可选 `COMPUTER_ENABLED=false`，将工程精力集中在模型厂不会替业务兜底的 **异步状态演进、跨天记忆治理、外部写入幂等恢复与量化评测** 上。
 
-<a href="https://trendshift.io/repositories/254992?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-254992" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/trendshift/repositories/254992/daily?language=TypeScript" alt="CopilotKit%2Fopenfuse | Trendshift" width="250" height="55"/></a>
+---
 
-[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/CopilotKit/openfuse)
+## 二、上游底座 vs 个人二开增量
 
-Clone this template and customize it however you want.
+| 里程碑 | 能力模块 | 上游已有 | 本次个人二开增量 | 核心实测 / 回归结果 |
+| :--- | :--- | :--- | :--- | :--- |
+| **T1 / T4** | 面试事件跟进与回放 | 通用邮件/日程接口 | 跨邮件关联同一场面试、乱序/重复/改期/取消演进与证据回放 | 22 条事件回放全过 |
+| **T2** | 分层记忆与上下文工程 | 简单会话记录 | `profile / episodic / task_state` 三层模型、冲突演进链、混合召回、时间衰减、Token 预算构建器 | 留出集 **8/8 (100%)** · 50 条库 Token **-87.6%** · 过期泄露 **0** |
+| **T3** | 权限治理与恢复对账 | 基础人工审批 | 四级工具权限策略、`ActionResourceGuard` 版本守护（改期失效 + 409 拦截）、`outcome_unknown` 只读核对恢复 | 治理专项评测 **8/8** · 重复写入 **0** |
+| **P1** | Proactive Agent Loop | 单次定时任务 | Push + 租约 Pull 双触发、统一事件总线、记忆驱动 4 级分流（`ignore/digest/notify/act_plan`） | 关键召回 **5/5 (100%)** · 即时打扰 **-64.3%** |
+| **P2 / N1** | 端到端主动闭环与推送 | 结构化样例 | 双语自然语言面试抽取（Fail-Closed + 人工转正）、4 源内部联动、飞书/企微/钉钉 HMAC Webhook + Quiet Hours + SSRF 防护 | B1 基线 **10/10 (0 gaps)** · 全仓 **157/157** · 飞书验签 **5/5** |
+| **L2** | 国产模型与国内服务 | 海外 OpenAI/Gmail/MCP | 6 家国产大模型独立密钥路由、原生 TLS/TCP IMAP/SMTP（含网易 163 RFC 2971 `ID` 握手 + GBK 解码 + AES-256-GCM）、国内 RSS/Atom + SSRF | **34/34** 回归 · **7/7** 专项评测 |
+| **C1** | KV-Cache 友好型时间戳 | 无轮次时间戳 | 静态 System Prompt + 冻结 `[Sent: ...]` 历史时间戳 + 尾部 `<turn_context>` + IANA 时区与记忆日期标签 | 离线 10 轮前缀命中 **1.5% → 85.5%** · 实网 DeepSeek 冷启动 **0% → 77.6% / 75.2%** |
+| **C2 + Fix** | 长程上下文压缩与协议守卫 | 无 | 三层可逆卸载与冻结锚点、Pre-Compaction Memory Flush、隐式记忆门控、Letta 自编辑工具；默认 `96K`（128K 的 75%，可 `.env` 覆盖）；**原子工具组切分 + 单点 `normalizeMessagesForModel` 守卫 + 脏锚点自愈** | 24 轮压测 Token **16,801 → 966 (-94.3%)** · **500 组随机 Fuzz 零违规（35ms）** |
+| **W1 / L1** | 双语界面与管家控制台 | 英文主界面 | 全量中英双语切换 + 4 页签控制台（记忆预算模拟器 / 主动推送与 Webhook / 四级权限矩阵 / 国产网关） | i18n AST 测试通过 |
+| **E1** | 内建评测实验室与观测台 | 无 | `GET /eval-dashboard` 3 页亮/暗极简大屏（`实网遥测 / 链路瀑布流 / 评测与安全`），覆盖 18 项通用指标（TTFT/TPOT/TPS/KV-Cache/Pass^3/LLM-as-a-Judge/真模型 FC/红队注入），兼容 OTel & Langfuse 导出 | TTFT P50 **267ms** · TPS **172.1 tok/s** · Pass^3 **100%** · Judge **5.0/5** · 红队 **8/8** |
+| **D1** | 彻底去 CopilotKit / AG-UI | 强绑海外云端中转与遥测 | 删除全部 6 个 `@copilotkit/*` 与 `@ag-ui/*` 包及 `CPK_INTELLIGENCE_API_KEY`，直连 `@tanstack/ai` + Hono 原生 `streamSSE` + 自有 PGlite/PG 多会话 + 前端 `chat-client.tsx` | **128/128** 回归 · 实网首字 **403ms / 22 帧** · 前端包 **5.32 MB → 3.39 MB (-36.3%)** |
+| **D2** | 容器化与 Nginx SSE 反代 | 无根 Compose | 4 阶段多阶段 `Dockerfile`（`--filter .` 排除移动端/浏览器重依赖）+ 2 容器 `docker-compose.yml` + Nginx 关闭 `proxy_buffering` 保护 SSE + `EXPO_PUBLIC_API_URL=same-origin` | Linux 实机健康上线 · 容器内直连 DeepSeek 畅通 |
 
-**[Building on OpenFuse? Meet with the CopilotKit team →](https://www.copilotkit.ai/talk-to-an-engineer?ref=openfuse_hero)**
+*(此外包含 `feat/creative-spaces` 与 `feat/feed` 系列提交：持久化创意空间与中文发现卡片。)*
 
-</div>
+---
 
-> **Alpha, for self-hosting and building on.** Open-ended reasoning, live Google accounts, and CopilotKit Rich Threads require their own configuration. See [what is verified](docs/VERIFICATION.md) and the [roadmap](ROADMAP.md).
-
-## Demo
-
-On iPhone, ask OpenFuse to find interesting stories on Hacker News and summarize CopilotKit. On desktop, ask it to check the school-trip email, open the message, and research exhibits at Monterey Bay Aquarium. The agent shows email and browser results inline. **Take control** opens that same browser session when you need it.
-
-The send arrow becomes a stop square inside the input pill while the agent replies, then switches back. Stopping keeps your draft intact. See the [recording notes](docs/DEMO.md) for the model setup and reproduction steps.
-
-[Recording details and reproduction](docs/DEMO.md)
-
-The [Jev aquarium-trip demo](docs/demos/jev-generative-ui.md) walks through a fictional school email, clarification choices, sourced exhibit cards, hands-on preference refinement, and a confirmed selection.
-
-## What it is
-
-OpenFuse is a personal-agent application with an agent computer, visible work, and rich results. It runs its own server, task worker, and browser worker. You can inspect and change the source under the MIT license.
-
-The computer combines **persistent Chromium and an optional Linux workspace**. The agent can browse public pages, run commands in its own container, work with files, and move PDFs between the computer and the app. You can open its browser or terminal and continue the work. Graphical desktops and autonomous checkout remain future work.
-
-## Features
-
-| Surface | What runs in this alpha |
-| --- | --- |
-| **Chat** | CopilotKit headless chat with streamed AG-UI events, mailbox search and reading, send/stop in one input pill, a visible follow-up queue, retained drafts, delegated tasks, and inline email, browser, PDF, plan, and finance cards. |
-| **Agent computer** | Persistent browser profiles and takeover console; optional isolated Linux terminal, saved command receipts, editable workspace files, and PDF transfer. |
-| **Activity** | Durable task plans, progress, input requests, pause/resume/cancel/retry, approvals, and saved receipts. SQL leases recover interrupted work. |
-| **Ideas** | Suggestions with source evidence; edit, accept, or dismiss. Sent replies and completed matching work are excluded. |
-| **Goals & Tracking** | Goals and milestones; recurring public-page checks for changes, text availability, or USD price thresholds, with deduplicated alerts and failure backoff. |
-| **Documents** | Email attachment → PDF → requested form values → filled copy → reviewed reply → receipt. Native/web PDF viewing, paging, zoom, supported fields, and sharing. |
-| **Finance** | Import transaction CSV to create a spending summary with categories, transactions, and a savings-goal action. |
-| **Gmail & Calendar** | Google OAuth adapters, complete mail threads, drafts/attachments, calendar discovery, and reviewed event creation/update/deletion. Live credentials required. |
-| **Personal context** | Editable name, tone, avatar, and memories. Background-update preferences and durable in-app notifications. |
-| **Rich Threads** | CopilotKit Intelligence persistence in every mode, with a stable main conversation, side chats, renaming, archiving, restoring, and replay. A server-only project key is required. |
-
-The [feature inventory](docs/FEATURES.md) describes implemented capabilities and planned extensions. Health/bank/social connectors, device push, voice, generated executable tools, and automatic reservations/payments are on the [roadmap](ROADMAP.md).
-
-## Quick start
-
-**Requirements:** Node 24 LTS, pnpm 11.19.0, and a CopilotKit Intelligence project key. The local sample app needs no model, Google account, or Docker.
-
-```sh
-git clone https://github.com/CopilotKit/openfuse.git openfuse
-cd openfuse
-pnpm install --frozen-lockfile
-cp .env.example .env
-npx copilotkit@latest login
-npx copilotkit@latest project select
-# Set CPK_INTELLIGENCE_API_KEY in .env to the generated server-only project key.
-# Keep the CLI-generated CPK_TELEMETRY_ID too, including in deployed server environments.
-pnpm dev
-```
-
-In another terminal:
-
-```sh
-pnpm dev:web
-```
-
-Open [localhost:8081](http://localhost:8081). The API runs at [localhost:8787/api/health](http://localhost:8787/api/health).
-
-### Try it
-
-1. In Chat, send **“Complete the permission slip”**. Open the task, supply fictional form values, inspect the saved PDF, and review the prepared reply. This writes only to the local mailbox.
-2. In **Goals → Track**, create a built-in availability watch, then change the built-in test page to trigger an alert.
-3. In **Menu → Delegate task → Finance**, use **Try example transactions** to create an interactive spending tracker.
-4. Start the [browser worker](#browser-worker) and configure a model, then ask **“Check out Hacker News for cool stuff”** or **“Summarize copilotkit.ai”**. Follow the browser inline and use **Take control** to open its session. For a model-free version of this flow, follow the [AI Mock demo setup](docs/DEMO.md#run-the-agent-browser-demo).
-
-For iOS or Android, use `pnpm --dir apps/mobile ios` or `pnpm --dir apps/mobile android`. Xcode or Android tooling is required. The PDF reader needs an Expo development build; use [native setup](apps/mobile/README.md).
-
-## Deploy on Render
-
-[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/CopilotKit/openfuse)
-
-[render.yaml](render.yaml) deploys three services: the API, the web app, and a private browser. The API answers `/` with JSON, so the UI is its own static site.
-
-### First run
-
-1. Click **Deploy to Render**. Wait until `openfuse-api`, `openfuse-web`, and `openfuse-browser` are live.
-2. On `openfuse-api`, open **Environment** and copy `OPENFUSE_ACCESS_KEY`.
-3. Open the `openfuse-web` URL and sign in with that key.
-4. Send a message.
-
-The deploy form asks for three values you provide. Render generates the other two.
-
-| Variable | Set by | If it is missing |
-|---|---|---|
-| `CPK_INTELLIGENCE_API_KEY` | You. Run `npx copilotkit@latest login`, then `npx copilotkit@latest project select`. Keep it on the server. | Chat cannot open a thread. |
-| `CPK_TELEMETRY_ID` | You. Keep the identity generated by the same project selection. | Runtime usage cannot be attributed to the Intelligence signup account. |
-| `OPENAI_API_KEY` | You. Used by the default `openai/gpt-5`. Change `MODEL` and supply the matching provider key for Anthropic or Google. | The model call fails. |
-| `OPENFUSE_ACCESS_KEY` | Render | You cannot sign in. |
-| `TOKEN_ENCRYPTION_KEY` | Render | The API refuses to start in live mode. |
-
-Health check: `https://<openfuse-api>/api/health`.
-
-### Services
-
-| Service | Plan | What it runs |
-|---|---|---|
-| `openfuse-api` | Standard, with a 1 GB disk at `/var/data` | The Hono API and the in-process task worker. `DATA_DIR` is `/var/data/openfuse`. |
-| `openfuse-web` | Static site | The Expo web export. `EXPO_PUBLIC_API_URL` is baked in at build time. |
-| `openfuse-browser` | Private service, Standard, 1 GB disk at `/data` | Playwright and Chromium. The API calls it on the private network. |
-
-**Standard** is the smallest plan that stays up. At 512 MB the process runs out of memory before it binds a port, because PGlite loads an embedded Postgres build.
-
-**The disk** holds the database, PDFs, and the signing key. A redeploy without it wipes that data. Chat threads are stored by CopilotKit Intelligence, so a thread can still load after you sign back in even when the disk was never attached.
-
-**Live mode** is required. Render binds `0.0.0.0`, and sample mode rejects any host that is not loopback. The Blueprint sets `WORKSPACE_MODE=live`.
-
-**Browsing is included, and you can take it out.** `openfuse-browser` is a private service, so it has no public URL. The API reaches it at `http://openfuse-browser:8790` with a token Render generates. If the private hostname is not `openfuse-browser`, set `BROWSER_WORKER_URL` to `http://<that-host>:8790`. To deploy without it, delete the `openfuse-browser` service and the `BROWSER_WORKER_URL` and `WORKER_TOKEN` entries on `openfuse-api`. Chat, drafts, and tasks still run. Page reads, screenshots, and **Take control** do not.
-
-The Docker computer and Google mail or calendar need the setup in the sections below. This Blueprint does not start them.
-
-## Configure the agent and Google
-
-Copy the commented settings in [.env.example](.env.example) into your private `.env`:
-
-1. Set `AGENT_BACKEND=model`, `MODEL=provider/model-id`, and the matching provider key. CopilotKit supports the configured OpenAI, Anthropic or Google provider. Fictional data can still be used with a real model. Provider keys stay on the server.
-2. Create or select a CopilotKit Intelligence project with `npx copilotkit@latest login` and `npx copilotkit@latest project select`. Keep the generated `CPK_INTELLIGENCE_API_KEY` on the server.
-3. For personal mail/calendar, set `WORKSPACE_MODE=live`, the generated `CPK_INTELLIGENCE_API_KEY`, a random `OPENFUSE_ACCESS_KEY` of at least 24 characters, and `TOKEN_ENCRYPTION_KEY` containing 32 random bytes encoded as base64. Restart the API.
-4. Configure a Google OAuth web client with Gmail and Calendar APIs enabled. Set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`; register `${PUBLIC_API_URL}/api/google/callback` as its redirect URI. Configure consent/test-user access in your Google project.
-5. Open **Apps → Gmail** (or **Google Calendar**), connect read access, and grant write access when needed. Every send or calendar change still requires its own stored review. Changing/disconnecting the account invalidates pending connection-bound work.
-
-Google credentials are encrypted at rest. File URLs and browser consoles use short-lived signatures. This deployment uses one owner protected by a shared access key; it is not a multi-tenant authentication system. Use HTTPS and restricted network access for a remote host. Keep the default local-data mode on loopback.
-
-## Public web search
-
-Web search is enabled by default. Set `WEB_SEARCH_ENABLED=false` on the API and any separate task worker to disable it. With a configured model, delegated tasks and built-in model chat (`AGENT_BACKEND=model`) use [Parallel's free, keyless Search MCP](https://docs.parallel.ai/integrations/mcp/search-mcp) as their built-in search provider. Ask, for example, “Find the official CopilotKit React Native setup instructions and cite the sources.” Results include source URLs and excerpts; delegated tasks save them as evidence. Scripted sample chat and external AG-UI conversations keep their existing tools.
-
-Search sends model-generated queries and context, which may include information from your conversation or task, plus a random per-chat/task session identifier to Parallel. See [Parallel's privacy policy](https://parallel.ai/privacy-policy). Free access is rate limited; failures are reported without a paid fallback. Stopping chat or interrupting a task cancels its search.
-
-## Browser worker
-
-Set `BROWSER_WORKER_URL=http://127.0.0.1:8790` and a random `WORKER_TOKEN` of at least 32 characters in `.env`.
-
-```sh
-pnpm --dir apps/worker exec playwright install chromium
-pnpm dev:browser
-```
-
-Or use `docker compose --env-file .env -f infra/compose.yaml up --build -d`. The same token must reach the API and worker. Sessions have persistent Chromium profiles; the app can open a live screenshot console and import PDF downloads. Agent tools can read public pages and hand interactive work to the person. [Worker setup and boundaries](apps/worker/README.md).
-
-## Persistence and operation
-
-### Linux terminal and workspace
-
-Build the computer image, enable it on the API, then open **Computer → Terminal → Start computer**:
-
-```sh
-docker build -t openfuse-computer:local apps/computer
-COMPUTER_ENABLED=true pnpm dev
-```
-
-The API needs access to the Docker CLI and engine. Commands run in a nonroot container with no host-directory mounts or credentials. A named `/workspace` volume retains files when stopped. Terminal networking is disabled; public web access uses the browser worker. Commands have a 30-second limit and saved output/exit receipts. **Files** supports folders, text editing, and PDF transfer to/from Documents. This is a Linux container, not a full operating-system VM. [Setup, Colima option, and boundaries](docs/COMPUTER.md).
-
-### Application storage
-
-By default, embedded PGlite, documents and the signing key live in `.openfuse/`; browser profiles live in `.openfuse/browser-profiles/`. Keep that directory private and back it up. The API hosts the task worker. The host must remain running for background work.
-
-For a separate task worker, configure the same `DATABASE_URL`, secrets and shared `DATA_DIR` for both processes, then set `TASK_WORKER_ENABLED=false` on the API and run `pnpm dev:worker`. PGlite cannot be opened by separate processes. Production commands are `pnpm build:server`, `pnpm start` and `pnpm start:worker`. Run one API instance; task workers coordinate through SQL leases.
-
-No hidden retry occurs after an uncertain external write. Review its provider outcome before creating a replacement. Pausing/cancelling prevents subsequent task steps; an already approved in-flight provider request may finish.
-
-## CopilotKit Rich Threads
-
-Every deployment requires `CPK_INTELLIGENCE_API_KEY` on the API server for CopilotKit Intelligence conversation persistence and replay. Create or select a project with `npx copilotkit@latest login` and `npx copilotkit@latest project select`, set the generated server-only key, and restart the API. The native menu uses `useThreads`; rich tool results link back to saved tasks, documents, and browser sessions.
-
-Intelligence is a separate service and is not included in this repository's MIT license. No project key is shipped. [Configuration and validation boundaries](docs/RICH-THREADS.md).
-
-## Signup and runtime tracking
-
-The CopilotKit SDK sends runtime telemetry through the shared CopilotKit sink to PostHog with `accessibility_title: "OpenFuse"`. Telemetry defaults to full capture; explicit SDK opt-outs and sampling settings take precedence. Keep the CLI-generated `CPK_TELEMETRY_ID` alongside the server-only project key when deploying. Intelligence records completed account signups separately; OpenFuse runtime usage can be joined to those accounts after the sink resolves the identity. [Setup, opt-out and PostHog validation](docs/TELEMETRY.md).
-
-## Architecture
+## 三、系统架构
 
 ```mermaid
-flowchart TD
-  Client[Expo / React Native / Web] -->|AG-UI and authenticated API| API[Hono + CopilotKit runtime]
-  API --> Tasks[Durable task worker]
-  API --> Threads[CopilotKit Intelligence required in every mode]
-  API --> Store[(PGlite or PostgreSQL)]
-  Tasks --> Store
-  Tasks --> Review[Stored action review]
-  Review --> Google[Gmail / Calendar adapters]
-  Tasks --> Browser[Chromium worker + persistent profiles]
-  API --> Browser
-  API --> Computer[Optional Docker Linux computer]
-  Tasks --> Computer
-  Computer --> Volume[(Persistent workspace volume)]
-  Tasks --> Files[PDF files + structured artifacts]
-  API -. future adapter .-> OpenBot[OpenBot]
+flowchart TB
+  User["Web / Mobile (Expo React Native)<br/>chat-client.tsx 原生 SSE + 4 页签控制台"]
+  Nginx["Nginx 同源反代 (:8081)<br/>proxy_buffering off · X-Accel-Buffering no"]
+
+  subgraph API["openfuse-api (Node 24 · Hono · @tanstack/ai)"]
+    Chat["SSE 聊天流 & 多会话 (/api/chat/stream, /api/threads)"]
+    Ctx["上下文管线<br/>原子压缩 + 工具卸载 → T2 记忆预算 → C1 KV-Cache 时间戳 → 协议不变量守卫"]
+    Pro["Proactive Loop<br/>邮件 / 面试 / 日程 / RSS 四源统一事件 → 记忆裁决"]
+    Gov["T3 治理与执行<br/>四级策略 · resourceGuard (409) · 幂等键 · outcome_unknown 对账"]
+    Loc["本土化网关<br/>DeepSeek/通义/豆包/智谱/Kimi/硅基流动 · 163/QQ IMAP/SMTP · 飞书/企微/钉钉 Webhook"]
+    Eval["E1 评测与观测<br/>/eval-dashboard · Trace 瀑布流 · OTel / Langfuse 导出"]
+  end
+
+  Store[("PGlite / PostgreSQL<br/>(Bind Mount 独立数据盘)")]
+  LLM["国产 / 国际大模型 API"]
+
+  User --> Nginx --> Chat & Eval
+  Chat --> Ctx --> LLM
+  Ctx --> Store
+  Pro --> Gov --> Store
+  Loc --> Pro
+  Gov --> Loc
+  Chat & Pro & Gov --> Eval
 ```
 
-| Directory | Purpose |
-| --- | --- |
-| `apps/mobile` | Shared iOS, Android, and web UI with CopilotKit headless hooks. |
-| `apps/server` | API, CopilotKit runtime, identity boundary, task engine, reviews, files, and persistence. |
-| `apps/worker` | Token-protected Playwright browser service with persistent profiles. |
-| `apps/computer` | Nonroot Linux image, bounded filesystem helper, and real container verification. |
-| `packages/domain` | Shared types and request validation. |
-| `packages/integrations` | Google and browser protocol adapters. |
-| `packages/backends` | Optional OpenBot HTTP adapter and its identity boundary. |
-| `tests` | Workflow, runtime, persistence, provider-contract, and authorization tests. |
+---
 
-### OpenBot compatibility
+## 四、真实线上排障案例（非 Demo 纸面工程）
 
-OpenFuse's native client and personal-agent workflows are independent of OpenBot. The disabled OpenBot adapter is pinned and contract-tested against upstream interfaces. Live user/session bridging, routine mapping, and computer backend wiring remain future work. OpenBot's Intelligence runtime is not a raw AG-UI endpoint. [Integration contract](docs/OPENBOT-INTEGRATION.md).
+1. **流式回复整段蹦出**：实测发现上游 `@copilotkit/runtime` 默认绕道海外云端 WebSocket 并做 32-token 批处理确认 → 执行 **D1** 彻底解耦为直连 Hono `streamSSE`，首字延迟降至 ~400ms，打包体积直降 **36.3%**。
+2. **DeepSeek `400 Messages with role 'tool' must be a response to a preceding message with 'tool_calls'`**：长 `web_search` 触发旧版滚动压缩按固定下标硬切，劈开了 `assistant(toolCalls) + tool` 配对 → 新增 `alignCutToToolBoundary` 原子切分、旧脏锚点自动自愈、`normalizeMessagesForModel` 单点协议守卫与 **500 组确定性 Fuzz 回归**。
+3. **`@tanstack/ai` v0.59 多步工具循环提前发 `RUN_FINISHED`**：外层流式包装抑制内部每步边界事件，收口为单一 `RUN_STARTED ... RUN_FINISHED`，并清空 `TOOL_CALL_RESULT` 后的过期 `messageId`。
+4. **共享 Linux 服务器 Docker 部署排障**：排查并修复 `/etc/environment` 残留失效代理导致的 `dockerd` 匿名 token 超时、`bridge` 构建网桥连镜像站超时（`build.network: host`）、非 root `APP_UID:APP_GID` 挂载权限与客户端代理未绕过内网 IP 等问题，在根分区仅剩 15G 且共存 Dify 11 容器环境下零干扰上线。
 
-## Development
+---
 
-```sh
-pnpm lint
+## 五、快速启动
+
+### 方式 A：Docker Compose 一键部署（推荐）
+
+```bash
+# 1. 构建同源前端静态包（兼容任意内网 IP / Tailscale / HTTPS 域名，免重打包）
+EXPO_PUBLIC_API_URL=same-origin pnpm build:web
+
+# 2. 准备环境变量（切勿提交 .env）
+cp .env.docker.example .env
+# 填入模型 Key（如 DeepSeek）、OPENFUSE_ACCESS_KEY（24+位）、TOKEN_ENCRYPTION_KEY（32字节base64）
+# 可选覆盖：COMPACTION_MAX_HISTORY_TOKENS=96000  COMPACTION_KEEP_RECENT_MESSAGES=10
+
+# 3. 启动后端 api + Nginx 同源反代 web
+docker compose up -d --build
+docker compose ps
+```
+
+访问：
+- 主界面：`http://<host>:8081`
+- 评测与遥测看板：`http://<host>:8081/eval-dashboard`
+
+### 方式 B：本地开发
+
+```powershell
+pnpm.cmd install --frozen-lockfile
+pnpm.cmd dev      # API :8787
+pnpm.cmd dev:web  # Web :8081
+```
+
+---
+
+## 六、测试与量化评测复现
+
+```bash
+# 类型检查与代码风格
 pnpm typecheck
-pnpm test
-pnpm build:server
-pnpm build:web
-pnpm build:ios
-pnpm build:android
-pnpm --dir apps/worker typecheck
-pnpm test:browser
-pnpm test:computer
+pnpm lint
+
+# 协议不变量 + 原子压缩 + 500 组 Fuzz + KV-Cache + 核心 API 回归
+node --import tsx --import ./tests/setup.ts --test \
+  tests/compaction-memory.test.ts \
+  tests/temporal-kvcache.test.ts \
+  tests/conversation-sdk.test.ts \
+  tests/evals-workbench.test.ts \
+  tests/agent-api.test.ts
+
+# 离线专项评测
+node --import tsx --import ./tests/setup.ts tests/evals/personal-assistant-baseline.ts
+node --import tsx --import ./tests/setup.ts tests/evals/compaction-eval.ts
+node --import tsx --import ./tests/setup.ts tests/evals/temporal-kvcache-eval.ts
+node --import tsx --import ./tests/setup.ts tests/evals/governance-eval.ts
+node --import tsx --import ./tests/setup.ts tests/evals/proactive-e2e-eval.ts
+node --import tsx --import ./tests/setup.ts tests/evals/localization-eval.ts
+
+# 实网模型评测（需自行在本地 .env 配置 API Key，无密钥泄露）
+node --env-file=.env --import tsx --import ./tests/setup.ts tests/evals/tool-trajectory-eval.ts
+node --env-file=.env --import tsx --import ./tests/setup.ts tests/evals/redteam-injection-eval.ts
 ```
 
-Platform build scripts export JavaScript/Hermes bundles; they do not produce signed app binaries. Browser checks use controlled HTTP fixtures; the local check requires installed Chromium, and the container check requires Docker and registry access to build its image. CI also exercises the browser and Linux computer containers. See [contribution guidance](CONTRIBUTING.md) and [verification results](docs/VERIFICATION.md).
+评测快照归档于 [docs/evals/](./docs/evals/)。
 
-## Contributing and license
+---
 
-Issues and pull requests are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md), [ROADMAP.md](ROADMAP.md), and the [security policy](SECURITY.md).
+## 七、当前已知边界（诚实清单）
 
-MIT licensed. Built by CopilotKit. Its original interface and fictional assets are included. Website, email, and document content supplies evidence, not permission to act.
+- **邮箱协议验证**：IMAP/SMTP 完整协议流程已在本地真实 TCP Mock 服务端验证（含 163 RFC 2971 `ID` 握手与 GBK 解码），真实 QQ/163 线上账号端到端收发待填入测试授权码实测。
+- **多用户认证**：当前 `live` 模式基于单租户强密钥 `OPENFUSE_ACCESS_KEY` 保护，适合个人自用或私网演示；面向公网多用户注册仍需补充账户登录与配额限制。
+- **浏览器 / 云电脑外设**：默认关闭（`BROWSER_WORKER_URL` 未启、`COMPUTER_ENABLED=false`），不影响全部核心 Personal Agent 功能。
+
+---
+
+## 八、目录速览
+
+```text
+packages/domain/src/        # 领域契约：chat.ts(协议守卫) / memory.ts / governance.ts / proactive.ts / evals.ts
+packages/integrations/src/  # 原生零重依赖适配器：china-mail.ts / china-feeds.ts / china-webhook.ts / vault.ts
+apps/server/src/            # Hono 服务端：engine/(compaction/temporal/tanstack-agent) / memory / governance / proactive / localization / evals / threads.ts
+apps/mobile/src/            # Expo React Native + Web：chat-client.tsx(原生SSE) / console.tsx / eval-lab.tsx / locales/zh-CN.ts
+deploy/nginx.conf           # 同源反代与 SSE 无缓冲配置
+Dockerfile                  # 4 阶段精简后端镜像
+docker-compose.yml          # api + web 双容器编排
+docs/                       # 变更清单、面试复盘手册与量化评测快照
+```
+
+## License
+
+MIT（保留并遵循上游 [LICENSE](./LICENSE)）。
