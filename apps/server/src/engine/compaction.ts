@@ -58,6 +58,9 @@ export interface CompactConversationOptions {
   now?: number;
 }
 
+export const DEFAULT_MAX_HISTORY_TOKENS = 96_000; // 75% of a 128K window; leaves 25% for prompt, tools, memory, current turn & output
+export const DEFAULT_KEEP_RECENT_MESSAGES = 10;
+
 const offloadCollection = "tool-offloads";
 const anchorCollection = "thread-compactions";
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
@@ -225,8 +228,22 @@ export async function compactConversationMessages(
   trace: CompactionTrace;
 }> {
   const now = options.now ?? Date.now();
-  const maxHistoryTokens = Math.max(400, options.maxHistoryTokens ?? 6000);
-  const keepRecentMessages = Math.max(2, options.keepRecentMessages ?? 6);
+  const envMaxTokens = Number(process.env.COMPACTION_MAX_HISTORY_TOKENS);
+  const envKeepRecent = Number(process.env.COMPACTION_KEEP_RECENT_MESSAGES);
+  const maxHistoryTokens = Math.max(
+    400,
+    options.maxHistoryTokens ??
+      (Number.isFinite(envMaxTokens) && envMaxTokens >= 400
+        ? Math.floor(envMaxTokens)
+        : DEFAULT_MAX_HISTORY_TOKENS),
+  );
+  const keepRecentMessages = Math.max(
+    2,
+    options.keepRecentMessages ??
+      (Number.isFinite(envKeepRecent) && envKeepRecent >= 2
+        ? Math.floor(envKeepRecent)
+        : DEFAULT_KEEP_RECENT_MESSAGES),
+  );
   const toolClearThresholdChars = Math.max(200, options.toolClearThresholdChars ?? 1200);
 
   const tokensBefore = estimateMessagesTokens(rawMessages);

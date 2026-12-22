@@ -270,7 +270,7 @@ test("ConversationAgent integrates tool-clearing, post-turn implicit mining, and
 
     const agent = new ConversationAgent(testConfig(dir), server.agent, owner, undefined);
     const hugeToolText = "OLD_MAIL_THREAD_RAW_DUMP ".repeat(400); // ~10KB
-    // Put old tool output strictly before the 6-message preserved tail window.
+    // Put old tool output strictly before the 10-message preserved tail window.
     const messages: Message[] = [
       { id: "u1", role: "user", content: "读一下邮件" },
       {
@@ -293,6 +293,10 @@ test("ConversationAgent integrates tool-clearing, post-turn implicit mining, and
       { id: "a3", role: "assistant", content: "周四下午有星河一面。" },
       { id: "u4", role: "user", content: "明白" },
       { id: "a4", role: "assistant", content: "还有什么需要？" },
+      { id: "u4b", role: "user", content: "确认一下周五" },
+      { id: "a4b", role: "assistant", content: "周五暂时空闲。" },
+      { id: "u4c", role: "user", content: "好的" },
+      { id: "a4c", role: "assistant", content: "随时吩咐。" },
       {
         id: "u5",
         role: "user",
