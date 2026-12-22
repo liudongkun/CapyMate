@@ -1,12 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { EventType, type RunAgentInput } from "@ag-ui/core";
-import { type BuiltInAgent, defineTool } from "@copilotkit/runtime/v2";
 import { z } from "zod";
-import { tanstackAgent } from "../apps/server/src/engine/tanstack-agent.ts";
+import { defineTool, EventType, type RunAgentInput } from "../packages/domain/src/chat.ts";
+import { type LocalModelAgent, tanstackAgent } from "../apps/server/src/engine/tanstack-agent.ts";
 import { chatCompletionsFixture, modelFixture } from "./helpers/model.ts";
 
-const run = (agent: BuiltInAgent) => {
+const run = (agent: LocalModelAgent) => {
   const input: RunAgentInput = {
     threadId: "gateway-fixture",
     runId: "gateway-fixture-run",

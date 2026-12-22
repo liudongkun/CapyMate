@@ -1,13 +1,16 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { test } from "node:test";
-import { AbstractAgent } from "@ag-ui/client";
-import type { RunAgentInput } from "@ag-ui/core";
-import type { ChatCompletionRequest, ChatMessage } from "@copilotkit/aimock";
-import { defineTool } from "@copilotkit/runtime/v2";
 import { z } from "zod";
-import { createDemoModel, demoModel, demoResponse } from "../apps/server/src/demo/model.ts";
+import {
+  type ChatCompletionRequest,
+  type ChatMessage,
+  createDemoModel,
+  demoModel,
+  demoResponse,
+} from "../apps/server/src/demo/model.ts";
 import { tanstackAgent } from "../apps/server/src/engine/tanstack-agent.ts";
+import { defineTool, type RunAgentInput } from "../packages/domain/src/chat.ts";
 
 const browseTool = {
   type: "function" as const,
@@ -491,34 +494,99 @@ test("AI Mock drives the real TanStack BuiltInAgent through two browser tool rou
       }),
     ],
   };
-  // ConversationAgent also creates a TanStack BuiltInAgent per turn and returns its raw run observable.
-  class DemoAgent extends AbstractAgent {
-    run(input: RunAgentInput) {
-      return tanstackAgent(options).run(input);
-    }
-  }
-  const agent = new DemoAgent();
-  const errors: string[] = [];
-  agent.subscribe({
-    onRunErrorEvent: ({ event }) => {
-      errors.push(event.message);
-    },
-  });
+  // Run two consecutive turns straight through our local tanstackAgent (zero CopilotKit SDK).
+  const collectTurn = async (messages: RunAgentInput["messages"]) => {
+    const newMessages: Array<
+      | {
+          id: string;
+          role: "assistant";
+          content: string;
+          toolCalls?: Array<{
+            id: string;
+            type: "function";
+            function: { name: string; arguments: string };
+          }>;
+        }
+      | { id: string; role: "tool"; content: string; toolCallId: string }
+    > = [];
+    const errors: string[] = [];
+    await new Promise<void>((resolve, reject) => {
+      tanstackAgent(options)
+        .run({
+          threadId: "demo-thread",
+          runId: randomUUID(),
+          messages,
+          state: {},
+          tools: [],
+          context: [],
+          forwardedProps: {},
+        })
+        .subscribe({
+          next: (ev) => {
+            if (ev.type === "RUN_ERROR") errors.push(String(ev.message ?? "error"));
+            if (ev.type === "TEXT_MESSAGE_CHUNK" || ev.type === "TEXT_MESSAGE_CONTENT") {
+              const id = ev.messageId ?? "msg";
+              const existing = newMessages.find(
+                (m): m is Extract<(typeof newMessages)[number], { role: "assistant" }> =>
+                  m.id === id && m.role === "assistant",
+              );
+              if (existing) existing.content += ev.delta ?? "";
+              else newMessages.push({ id, role: "assistant", content: ev.delta ?? "" });
+            }
+            if (ev.type === "TOOL_CALL_START" && ev.toolCallId && ev.toolCallName) {
+              const parentId = ev.parentMessageId ?? "msg-tc";
+              let target = newMessages.find(
+                (m): m is Extract<(typeof newMessages)[number], { role: "assistant" }> =>
+                  m.id === parentId && m.role === "assistant",
+              );
+              if (!target) {
+                target = { id: parentId, role: "assistant", content: "", toolCalls: [] };
+                newMessages.push(target);
+              }
+              target.toolCalls = target.toolCalls ?? [];
+              target.toolCalls.push({
+                id: ev.toolCallId,
+                type: "function",
+                function: { name: ev.toolCallName, arguments: "" },
+              });
+            }
+            if (ev.type === "TOOL_CALL_ARGS" && ev.toolCallId && ev.delta) {
+              for (const m of newMessages) {
+                if (m.role !== "assistant") continue;
+                const tc = m.toolCalls?.find((c) => c.id === ev.toolCallId);
+                if (tc) tc.function.arguments += ev.delta;
+              }
+            }
+            if (ev.type === "TOOL_CALL_RESULT" && ev.toolCallId) {
+              newMessages.push({
+                id: ev.messageId ?? `tool-${ev.toolCallId}`,
+                role: "tool",
+                toolCallId: ev.toolCallId,
+                content: ev.content ?? "",
+              });
+            }
+          },
+          error: reject,
+          complete: () => resolve(),
+        });
+    });
+    return { newMessages, errors };
+  };
   try {
-    agent.addMessage({ id: randomUUID(), role: "user", content: "Find cool stuff on Hacker News" });
-    const first = await agent.runAgent();
-    assert.deepEqual(errors, []);
+    const history: RunAgentInput["messages"] = [
+      { id: randomUUID(), role: "user", content: "Find cool stuff on Hacker News" },
+    ];
+    const first = await collectTurn(history);
+    assert.deepEqual(first.errors, []);
     assert.match(
-      first.newMessages.map((message) => ("content" in message ? message.content : "")).join(" "),
+      first.newMessages.map((message) => message.content).join(" "),
       /Test headline returned only by this tool/,
     );
     const firstSummary = first.newMessages.findLast(
       (message) => message.role === "assistant" && message.content,
     );
-    assert.ok(
-      firstSummary && "content" in firstSummary && typeof firstSummary.content === "string",
-    );
-    // Text before and after the tool call stays in separate messages, as in the classic AI SDK mode.
+    assert.ok(firstSummary && typeof firstSummary.content === "string");
+    // Text before and after the tool call stays in separate messages.
     assert.deepEqual(
       first.newMessages
         .filter((message) => message.role === "assistant" && message.content)
@@ -527,15 +595,16 @@ test("AI Mock drives the real TanStack BuiltInAgent through two browser tool rou
     );
     assert.equal(firstSummary.content.match(/• /g)?.length, 3);
     assert.ok(!firstSummary.content.includes("Source: ["));
-    agent.addMessage({
+    history.push(...first.newMessages);
+    history.push({
       id: randomUUID(),
       role: "user",
       content: "Summarize https://copilotkit.ai",
     });
-    const second = await agent.runAgent();
-    assert.deepEqual(errors, []);
+    const second = await collectTurn(history);
+    assert.deepEqual(second.errors, []);
     assert.match(
-      second.newMessages.map((message) => ("content" in message ? message.content : "")).join(" "),
+      second.newMessages.map((message) => message.content).join(" "),
       /observed test tool response/,
     );
     assert.deepEqual(visited, ["https://news.ycombinator.com", "https://copilotkit.ai"]);

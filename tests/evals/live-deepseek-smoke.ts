@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Message } from "@ag-ui/core";
+import type { Message } from "../../packages/domain/src/chat.ts";
 import type { Config } from "../../apps/server/src/config.ts";
 import { createStore } from "../../apps/server/src/db.ts";
 import { compactConversationMessages } from "../../apps/server/src/engine/compaction.ts";
@@ -98,7 +98,6 @@ const config: Config = {
   dataDir: dir,
   agentBackend: "model",
   model: "deepseek/deepseek-chat",
-  intelligenceApiKey: "smoke-placeholder-never-sent",
   googleRedirectUri: "http://localhost:8787/api/google/callback",
   allowedOrigins: [],
 };

@@ -1,4 +1,4 @@
-import type { Message } from "@ag-ui/core";
+import type { Message } from "../../packages/domain/src/chat.ts";
 import {
   formatTurnTimestamp,
   measurePrefixCacheRatio,

@@ -28,7 +28,6 @@ before(async () => {
     publicUrl: "http://localhost:8787",
     dataDir,
     agentBackend: "sample",
-    intelligenceApiKey: "fixture-key",
     allowedOrigins: [],
     googleRedirectUri: "http://localhost:8787/api/google/callback",
   });

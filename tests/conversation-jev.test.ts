@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test, { type TestContext } from "node:test";
-import { EventType, type RunAgentInput } from "@ag-ui/core";
+import { EventType, type RunAgentInput } from "../packages/domain/src/chat.ts";
 import { lastValueFrom, toArray } from "rxjs";
 import { latestJevPanelId } from "../apps/mobile/src/jev-actions.ts";
 import { createApp } from "../apps/server/src/app.ts";

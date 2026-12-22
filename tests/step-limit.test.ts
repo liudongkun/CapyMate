@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { type BaseEvent, EventType } from "@ag-ui/core";
+import { type BaseEvent, EventType } from "../packages/domain/src/chat.ts";
 import { from, lastValueFrom, toArray } from "rxjs";
 import { reportStepLimit } from "../apps/server/src/engine/tanstack-agent.ts";
 

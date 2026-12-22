@@ -1,13 +1,39 @@
 import { randomUUID } from "node:crypto";
-import {
-  type ChatCompletionRequest,
-  type ChatMessage,
-  type FixtureResponse,
-  getTextContent,
-  LLMock,
-} from "@copilotkit/aimock";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
 import { z } from "zod";
 import { aquariumFixture, schoolTripFixture } from "./jev-fixture.ts";
+
+export interface ChatMessage {
+  role: "system" | "user" | "assistant" | "tool";
+  content?: string | Array<{ type?: string; text?: string }> | null;
+  tool_call_id?: string;
+  tool_calls?: Array<{
+    id: string;
+    type?: "function";
+    function: { name: string; arguments: string };
+  }>;
+}
+
+export interface ChatCompletionRequest {
+  model: string;
+  messages: ChatMessage[];
+  tools?: Array<{ type: "function"; function: { name: string; parameters?: unknown } }>;
+  stream?: boolean;
+}
+
+export interface FixtureResponse {
+  content?: string;
+  toolCalls?: Array<{ id: string; name: string; arguments: string }>;
+}
+
+function getTextContent(content: ChatMessage["content"]): string | undefined {
+  if (typeof content === "string") return content;
+  if (Array.isArray(content)) {
+    return content.map((part) => (typeof part?.text === "string" ? part.text : "")).join("");
+  }
+  return undefined;
+}
 
 export const demoModel = "openai/openfuse-browser-demo";
 
@@ -613,15 +639,270 @@ export function createDemoModel(
   const firstByteDelay = options.firstByteDelay ?? options.latency ?? 1500;
   if (![latency, firstByteDelay].every((value) => Number.isFinite(value) && value >= 0))
     throw new Error("Demo model delays must be finite nonnegative milliseconds");
-  return new LLMock({
-    host: "127.0.0.1",
-    port: options.port ?? 0,
-    latency,
-    chunkSize: 14,
-    strict: true,
-    logLevel: "silent",
-    journalMaxEntries: 100,
-  }).on({ model: "openfuse-browser-demo" }, demoResponse, {
-    streamingProfile: { ttft: firstByteDelay },
-  });
+
+  let server: Server | undefined;
+  let baseUrl = "";
+  const requests: unknown[] = [];
+  const sleep = (ms: number) =>
+    ms > 0 ? new Promise<void>((r) => setTimeout(r, ms)) : Promise.resolve();
+
+  return {
+    get url() {
+      return baseUrl;
+    },
+    getRequests() {
+      return requests;
+    },
+    async start() {
+      server = createServer(async (req, res) => {
+        if (req.method !== "POST" || !req.url?.includes("/responses")) {
+          if (req.method === "POST" && req.url?.includes("/chat/completions")) {
+            const chunks: Buffer[] = [];
+            for await (const chunk of req) chunks.push(Buffer.from(chunk));
+            const body = JSON.parse(
+              Buffer.concat(chunks).toString("utf8"),
+            ) as ChatCompletionRequest;
+            requests.push(body);
+            const reply = demoResponse(body);
+            await sleep(firstByteDelay);
+            if (body.stream) {
+              res.writeHead(200, {
+                "Content-Type": "text/event-stream",
+                "Cache-Control": "no-cache",
+              });
+              const id = `demo-${randomUUID()}`;
+              const text = reply.content ?? "";
+              for (let i = 0; i < text.length; i += 14) {
+                res.write(
+                  `data: ${JSON.stringify({
+                    id,
+                    object: "chat.completion.chunk",
+                    model: body.model,
+                    choices: [
+                      { index: 0, delta: { content: text.slice(i, i + 14) }, finish_reason: null },
+                    ],
+                  })}\n\n`,
+                );
+                await sleep(latency);
+              }
+              if (reply.toolCalls?.length) {
+                res.write(
+                  `data: ${JSON.stringify({
+                    id,
+                    object: "chat.completion.chunk",
+                    model: body.model,
+                    choices: [
+                      {
+                        index: 0,
+                        delta: {
+                          tool_calls: reply.toolCalls.map((tc, index) => ({
+                            index,
+                            id: tc.id,
+                            type: "function",
+                            function: { name: tc.name, arguments: tc.arguments },
+                          })),
+                        },
+                        finish_reason: "tool_calls",
+                      },
+                    ],
+                  })}\n\n`,
+                );
+              } else {
+                res.write(
+                  `data: ${JSON.stringify({
+                    id,
+                    object: "chat.completion.chunk",
+                    model: body.model,
+                    choices: [{ index: 0, delta: {}, finish_reason: "stop" }],
+                  })}\n\n`,
+                );
+              }
+              res.write("data: [DONE]\n\n");
+              res.end();
+              return;
+            }
+            res.writeHead(200, { "Content-Type": "application/json" });
+            res.end(
+              JSON.stringify({
+                id: `demo-${randomUUID()}`,
+                object: "chat.completion",
+                model: body.model,
+                choices: [
+                  {
+                    index: 0,
+                    finish_reason: reply.toolCalls?.length ? "tool_calls" : "stop",
+                    message: {
+                      role: "assistant",
+                      content: reply.content ?? null,
+                      ...(reply.toolCalls?.length
+                        ? {
+                            tool_calls: reply.toolCalls.map((tc) => ({
+                              id: tc.id,
+                              type: "function",
+                              function: { name: tc.name, arguments: tc.arguments },
+                            })),
+                          }
+                        : {}),
+                    },
+                  },
+                ],
+              }),
+            );
+            return;
+          }
+          res.writeHead(404);
+          res.end();
+          return;
+        }
+        // Minimal OpenAI Responses API adapter for local recording demo without @copilotkit/aimock.
+        const chunks: Buffer[] = [];
+        for await (const chunk of req) chunks.push(Buffer.from(chunk));
+        const raw = JSON.parse(Buffer.concat(chunks).toString("utf8")) as {
+          model?: string;
+          input?: Array<Record<string, unknown>>;
+          tools?: Array<{ name?: string; parameters?: unknown }>;
+        };
+        requests.push(raw);
+        const messages: ChatMessage[] = [];
+        for (const item of raw.input ?? []) {
+          if (item.type === "function_call") {
+            messages.push({
+              role: "assistant",
+              content: null,
+              tool_calls: [
+                {
+                  id: String(item.call_id ?? item.id ?? randomUUID()),
+                  type: "function",
+                  function: {
+                    name: String(item.name ?? ""),
+                    arguments: String(item.arguments ?? "{}"),
+                  },
+                },
+              ],
+            });
+          } else if (item.type === "function_call_output") {
+            messages.push({
+              role: "tool",
+              tool_call_id: String(item.call_id ?? ""),
+              content: String(item.output ?? ""),
+            });
+          } else {
+            const role = item.role === "assistant" || item.role === "system" ? item.role : "user";
+            const content =
+              typeof item.content === "string"
+                ? item.content
+                : Array.isArray(item.content)
+                  ? (item.content as Array<{ text?: string }>).map((p) => p.text ?? "").join("")
+                  : "";
+            messages.push({ role, content });
+          }
+        }
+        const reply = demoResponse({
+          model: raw.model ?? demoModel,
+          messages,
+          tools: (raw.tools ?? []).map((t) => ({
+            type: "function",
+            function: { name: String(t.name ?? ""), parameters: t.parameters ?? {} },
+          })),
+        });
+        await sleep(firstByteDelay);
+        const respId = `resp_${randomUUID()}`;
+        const msgId = `msg_${randomUUID()}`;
+        const output: Array<Record<string, unknown>> = [];
+        res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache" });
+        const send = (type: string, data: Record<string, unknown>) => {
+          res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`);
+        };
+        send("response.created", { response: { id: respId, status: "in_progress", output: [] } });
+        if (reply.content) {
+          send("response.output_item.added", {
+            output_index: 0,
+            item: {
+              id: msgId,
+              type: "message",
+              role: "assistant",
+              status: "in_progress",
+              content: [],
+            },
+          });
+          send("response.content_part.added", {
+            item_id: msgId,
+            output_index: 0,
+            content_index: 0,
+            part: { type: "output_text", text: "", annotations: [] },
+          });
+          for (let i = 0; i < reply.content.length; i += 14) {
+            send("response.output_text.delta", {
+              item_id: msgId,
+              output_index: 0,
+              content_index: 0,
+              delta: reply.content.slice(i, i + 14),
+            });
+            await sleep(latency);
+          }
+          send("response.output_text.done", {
+            item_id: msgId,
+            output_index: 0,
+            content_index: 0,
+            text: reply.content,
+          });
+          const msgItem = {
+            id: msgId,
+            type: "message",
+            role: "assistant",
+            status: "completed",
+            content: [{ type: "output_text", text: reply.content, annotations: [] }],
+          };
+          send("response.output_item.done", { output_index: 0, item: msgItem });
+          output.push(msgItem);
+        }
+        if (reply.toolCalls?.length) {
+          for (const tc of reply.toolCalls) {
+            const idx = output.length;
+            const fcItem = {
+              id: `fc_${randomUUID()}`,
+              call_id: tc.id,
+              type: "function_call",
+              name: tc.name,
+              arguments: tc.arguments,
+              status: "completed",
+            };
+            send("response.output_item.added", {
+              output_index: idx,
+              item: { ...fcItem, arguments: "", status: "in_progress" },
+            });
+            send("response.function_call_arguments.delta", {
+              item_id: fcItem.id,
+              output_index: idx,
+              delta: tc.arguments,
+            });
+            send("response.function_call_arguments.done", {
+              item_id: fcItem.id,
+              output_index: idx,
+              arguments: tc.arguments,
+            });
+            send("response.output_item.done", { output_index: idx, item: fcItem });
+            output.push(fcItem);
+          }
+        }
+        send("response.completed", {
+          response: {
+            id: respId,
+            status: "completed",
+            output,
+            usage: { input_tokens: 10, output_tokens: 10, total_tokens: 20 },
+          },
+        });
+        res.end();
+      });
+      await new Promise<void>((resolve) => server?.listen(options.port ?? 0, "127.0.0.1", resolve));
+      const addr = server.address() as AddressInfo;
+      baseUrl = `http://127.0.0.1:${addr.port}`;
+    },
+    async stop() {
+      if (!server) return;
+      await new Promise<void>((resolve) => server?.close(() => resolve()));
+      server = undefined;
+    },
+  };
 }

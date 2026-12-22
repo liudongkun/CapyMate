@@ -1,8 +1,5 @@
 import "../config.ts";
 import { createHash, randomUUID } from "node:crypto";
-import { AbstractAgent } from "@ag-ui/client";
-import { type BaseEvent, EventType, type RunAgentInput } from "@ag-ui/core";
-import { defineTool } from "@copilotkit/runtime/v2";
 import { Observable } from "rxjs";
 import { z } from "zod";
 import {
@@ -10,6 +7,12 @@ import {
   goalInputSchema,
   monitorInputSchema,
 } from "../../../../packages/domain/src/agent.ts";
+import {
+  type BaseEvent,
+  defineTool,
+  EventType,
+  type RunAgentInput,
+} from "../../../../packages/domain/src/chat.ts";
 import { calendarRangeSchema } from "../../../../packages/domain/src/index.ts";
 import { jevActionPrefixOf, parseJevAction } from "../../../../packages/domain/src/jev.ts";
 import { computerInstructions, computerTools } from "../computer-tools.ts";
@@ -17,6 +20,7 @@ import type { Config } from "../config.ts";
 import { createJevAdapter, type JevAdapter } from "../jev/adapter.ts";
 import { JevService } from "../jev/service.ts";
 import { presentChoicesTool } from "../jev/tools.ts";
+import { estimateTokens } from "../memory/tokens.ts";
 import { searchDescription, searchInputSchema, searchInstructions } from "../search.ts";
 import { spaceTools } from "../spaces/tools.ts";
 import { compactConversationMessages, readOffloadedToolOutput } from "./compaction.ts";
@@ -29,15 +33,13 @@ function clipCalendarText(text: string, limit: number) {
   return text.length > limit && /[\uD800-\uDBFF]$/.test(clipped) ? clipped.slice(0, -1) : clipped;
 }
 
-export class ConversationAgent extends AbstractAgent {
+export class ConversationAgent {
   constructor(
     private readonly config: Config,
     private readonly service: AgentService,
     private readonly owner: string,
     private readonly jevAdapter: JevAdapter | undefined = createJevAdapter(config),
-  ) {
-    super({ agentId: "default" });
-  }
+  ) {}
   clone(): ConversationAgent {
     return new ConversationAgent(this.config, this.service, this.owner, this.jevAdapter);
   }
@@ -530,6 +532,8 @@ export class ConversationAgent extends AbstractAgent {
         void (async () => {
           try {
             const now = Date.now();
+            const traceId = randomUUID().replace(/-/g, "");
+            const compactStart = Date.now();
             // 1. Run 3-layer context compaction FIRST (tool-output offloading + pre-compaction memory flush
             //    + KV-Cache-stable anchored rolling summary) so any flushed memories are immediately recallable!
             const compacted = await compactConversationMessages(input.messages, {
@@ -546,7 +550,9 @@ export class ConversationAgent extends AbstractAgent {
                 }),
               now,
             });
+            const compactDuration = Math.max(1, Date.now() - compactStart);
             if (cancelled) return;
+            const memoryStart = Date.now();
             const [memoryContext, savedTurnDoc] = await Promise.all([
               this.service.memory.buildContext(this.owner, {
                 query: latestText,
@@ -560,7 +566,9 @@ export class ConversationAgent extends AbstractAgent {
                 input.threadId,
               ),
             ]);
+            const memoryDuration = Math.max(1, Date.now() - memoryStart);
             if (cancelled) return;
+            const temporalStart = Date.now();
             const timeZone = extractUserTimeZone(input.context);
             const prepared = prepareKvCacheFriendlyMessages(compacted.messages, {
               timeZone,
@@ -574,7 +582,153 @@ export class ConversationAgent extends AbstractAgent {
                 timestamps: prepared.updatedTimestamps,
               });
             }
+            const temporalDuration = Math.max(1, Date.now() - temporalStart);
             if (cancelled) return;
+            const llmStart = Date.now();
+            let firstTokenAt: number | null = null;
+            let outputText = "";
+            let toolCallCount = 0;
+            let redundantToolCalls = 0;
+            const toolCallNames = new Map<string, string>();
+            const toolArgBuffers = new Map<string, string>();
+            const seenToolSignatures = new Set<string>();
+            let traceRecorded = false;
+            const recordTurnTrace = (status: "ok" | "error") => {
+              if (traceRecorded) return;
+              traceRecorded = true;
+              const finishedAt = Date.now();
+              const llmDuration = Math.max(1, finishedAt - llmStart);
+              const totalDuration = Math.max(1, finishedAt - compactStart);
+              const ttftMs =
+                firstTokenAt !== null ? Math.max(1, firstTokenAt - llmStart) : llmDuration;
+              const decodeMs = Math.max(1, llmDuration - ttftMs);
+              const completionTokens = outputText ? estimateTokens(outputText) : 0;
+              const tps =
+                completionTokens > 0
+                  ? Number((completionTokens / Math.max(0.05, decodeMs / 1000)).toFixed(1))
+                  : 0;
+              const tpotMs =
+                completionTokens > 0
+                  ? Number((decodeMs / Math.max(1, completionTokens)).toFixed(1))
+                  : 0;
+              const stepEfficiencyPct =
+                toolCallCount > 0
+                  ? Number(
+                      (((toolCallCount - redundantToolCalls) / toolCallCount) * 100).toFixed(1),
+                    )
+                  : 100;
+              const promptTokens =
+                compacted.trace.tokensAfter + memoryContext.trace.usedTokens + 180;
+              const compactSpanId = randomUUID().replace(/-/g, "").slice(0, 16);
+              const memorySpanId = randomUUID().replace(/-/g, "").slice(0, 16);
+              const temporalSpanId = randomUUID().replace(/-/g, "").slice(0, 16);
+              const llmSpanId = randomUUID().replace(/-/g, "").slice(0, 16);
+              const queryPreview =
+                latestText.replace(/\s+/g, " ").trim().slice(0, 60) || input.threadId;
+              void this.service.evals
+                .recordTrace(this.owner, {
+                  id: `chat-${input.runId.slice(0, 16)}-${finishedAt}`,
+                  traceId,
+                  kind: "chat_turn",
+                  title: `Chat · ${queryPreview}`,
+                  summary: `TTFT=${ttftMs}ms · TPOT=${tpotMs}ms/tok · E2E=${totalDuration}ms · ${tps} tok/s · memory=${memoryContext.trace.usedTokens}/${memoryContext.trace.maxTokens}t · tools=${toolCallCount}`,
+                  status,
+                  createdAt: new Date(finishedAt).toISOString(),
+                  durationMs: totalDuration,
+                  tokenUsage: {
+                    promptTokens,
+                    memoryTokens: memoryContext.trace.usedTokens,
+                    savedTokens: Math.max(
+                      0,
+                      compacted.trace.tokensBefore - compacted.trace.tokensAfter,
+                    ),
+                  },
+                  telemetry: {
+                    model: this.config.model ?? "unconfigured",
+                    ttftMs,
+                    tpotMs,
+                    totalLatencyMs: totalDuration,
+                    tps,
+                    promptTokens,
+                    completionTokens,
+                    memoryTokens: memoryContext.trace.usedTokens,
+                    savedTokens: Math.max(
+                      0,
+                      compacted.trace.tokensBefore - compacted.trace.tokensAfter,
+                    ),
+                    toolCalls: toolCallCount,
+                    redundantToolCalls,
+                    stepEfficiencyPct,
+                  },
+                  spans: [
+                    {
+                      spanId: compactSpanId,
+                      name: `context.compaction.${compacted.trace.method}`,
+                      kind: "compaction",
+                      status: "ok",
+                      startTimeMs: compactStart,
+                      durationMs: compactDuration,
+                      attributes: {
+                        "openfuse.compaction.method": compacted.trace.method,
+                        "openfuse.compaction.tokens_before": compacted.trace.tokensBefore,
+                        "openfuse.compaction.tokens_after": compacted.trace.tokensAfter,
+                        "openfuse.compaction.saved_pct": compacted.trace.tokensSavedPct,
+                        "openfuse.compaction.tools_cleared": compacted.trace.toolOutputsCleared,
+                        "openfuse.compaction.flushed_memories": compacted.trace.flushedMemoryCount,
+                      },
+                    },
+                    {
+                      spanId: memorySpanId,
+                      name: "memory.build_context",
+                      kind: "memory",
+                      status: "ok",
+                      startTimeMs: memoryStart,
+                      durationMs: memoryDuration,
+                      attributes: {
+                        "openfuse.memory.used_tokens": memoryContext.trace.usedTokens,
+                        "openfuse.memory.max_tokens": memoryContext.trace.maxTokens,
+                        "openfuse.memory.included_count": memoryContext.trace.includedCount,
+                        "openfuse.memory.superseded_skipped": memoryContext.trace.supersededSkipped,
+                        "openfuse.memory.retrieval_mode": memoryContext.trace.retrievalMode,
+                      },
+                    },
+                    {
+                      spanId: temporalSpanId,
+                      name: "context.temporal_kvcache",
+                      kind: "temporal",
+                      status: "ok",
+                      startTimeMs: temporalStart,
+                      durationMs: temporalDuration,
+                      attributes: {
+                        "openfuse.temporal.time_zone": timeZone,
+                        "openfuse.temporal.frozen_turns": Object.keys(prepared.updatedTimestamps)
+                          .length,
+                      },
+                    },
+                    {
+                      spanId: llmSpanId,
+                      name: `llm.chat.${this.config.model ?? "unconfigured"}`,
+                      kind: "llm",
+                      status,
+                      startTimeMs: llmStart,
+                      durationMs: llmDuration,
+                      attributes: {
+                        "gen_ai.request.model": this.config.model ?? "unconfigured",
+                        "openfuse.perf.ttft_ms": ttftMs,
+                        "openfuse.perf.tpot_ms": tpotMs,
+                        "openfuse.perf.tps": tps,
+                        "openfuse.perf.completion_tokens": completionTokens,
+                        "openfuse.perf.tool_calls": toolCallCount,
+                        "openfuse.perf.redundant_tool_calls": redundantToolCalls,
+                        "openfuse.perf.step_efficiency_pct": stepEfficiencyPct,
+                        "openfuse.thread_id": input.threadId,
+                        "openfuse.run_id": input.runId,
+                      },
+                    },
+                  ],
+                })
+                .catch(() => undefined);
+            };
             // System prompt stays 100% static across turns so LLM prefix KV Cache stays hot.
             // Per-turn timestamps and recalled memories are attached only via prepared.messages.
             agent = tanstackAgent({
@@ -594,19 +748,68 @@ export class ConversationAgent extends AbstractAgent {
               })
               .subscribe({
                 next: (event) => {
-                  if (event.type === EventType.RUN_FINISHED && latestText.trim()) {
-                    // Best-effort post-turn implicit memory mining (gated by cue detector + turnKey idempotency).
-                    void this.service.memory
-                      .extractImplicitFromTurn(this.owner, latestText, {
-                        turnKey: requestKey,
-                        now: Date.now(),
-                        useModel: false,
-                      })
-                      .catch(() => undefined);
+                  if (
+                    (event.type === EventType.TEXT_MESSAGE_CONTENT ||
+                      event.type === EventType.TEXT_MESSAGE_CHUNK) &&
+                    "delta" in event &&
+                    typeof event.delta === "string" &&
+                    event.delta.length > 0
+                  ) {
+                    if (firstTokenAt === null) firstTokenAt = Date.now();
+                    outputText += event.delta;
+                  } else if (event.type === EventType.TOOL_CALL_START) {
+                    toolCallCount++;
+                    if (
+                      "toolCallId" in event &&
+                      typeof event.toolCallId === "string" &&
+                      "toolCallName" in event &&
+                      typeof event.toolCallName === "string"
+                    ) {
+                      toolCallNames.set(event.toolCallId, event.toolCallName);
+                      toolArgBuffers.set(event.toolCallId, "");
+                    }
+                  } else if (
+                    event.type === EventType.TOOL_CALL_ARGS &&
+                    "toolCallId" in event &&
+                    typeof event.toolCallId === "string" &&
+                    "delta" in event &&
+                    typeof event.delta === "string"
+                  ) {
+                    toolArgBuffers.set(
+                      event.toolCallId,
+                      (toolArgBuffers.get(event.toolCallId) ?? "") + event.delta,
+                    );
+                  } else if (
+                    event.type === EventType.TOOL_CALL_END &&
+                    "toolCallId" in event &&
+                    typeof event.toolCallId === "string"
+                  ) {
+                    const name = toolCallNames.get(event.toolCallId) ?? "unknown";
+                    const args = (toolArgBuffers.get(event.toolCallId) ?? "").trim();
+                    const sig = `${name}:${args}`;
+                    if (seenToolSignatures.has(sig)) redundantToolCalls++;
+                    else seenToolSignatures.add(sig);
+                  } else if (event.type === EventType.RUN_FINISHED) {
+                    recordTurnTrace("ok");
+                    if (latestText.trim()) {
+                      // Best-effort post-turn implicit memory mining (gated by cue detector + turnKey idempotency).
+                      void this.service.memory
+                        .extractImplicitFromTurn(this.owner, latestText, {
+                          turnKey: requestKey,
+                          now: Date.now(),
+                          useModel: false,
+                        })
+                        .catch(() => undefined);
+                    }
+                  } else if (event.type === EventType.RUN_ERROR) {
+                    recordTurnTrace("error");
                   }
                   subscriber.next(event);
                 },
-                error: (err) => subscriber.error(err),
+                error: (err) => {
+                  recordTurnTrace("error");
+                  subscriber.error(err);
+                },
                 complete: () => subscriber.complete(),
               });
           } catch (error) {

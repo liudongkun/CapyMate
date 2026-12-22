@@ -1,11 +1,18 @@
 import "./config.ts";
 import { randomUUID } from "node:crypto";
-import { MessageSchema } from "@ag-ui/core";
-import { CopilotKitIntelligence } from "@copilotkit/runtime/v2";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { cors } from "hono/cors";
+import { streamSSE } from "hono/streaming";
 import { z } from "zod";
+import {
+  type BaseEvent,
+  createThreadSchema,
+  EventType,
+  messageSchema,
+  runAgentInputSchema,
+  updateThreadSchema,
+} from "../../../packages/domain/src/chat.ts";
 import {
   actionResourceGuardSchema,
   calendarRangeSchema,
@@ -13,7 +20,7 @@ import {
   proposalSchema,
 } from "../../../packages/domain/src/index.ts";
 import { ActionService } from "./actions.ts";
-import { agentConfigured, makeRuntime } from "./agent.ts";
+import { agentConfigured, createLocalChatRuntime } from "./agent.ts";
 import { createAuth } from "./auth.ts";
 import { BrowserService } from "./browser.ts";
 import { ComputerService, type DockerRunner, resolveComputerDeployment } from "./computer.ts";
@@ -23,6 +30,8 @@ import type { Store } from "./db.ts";
 import { agentRoutes } from "./engine/routes.ts";
 import { AgentService } from "./engine/service.ts";
 import { AppError } from "./errors.ts";
+import { renderEvalDashboardHtml } from "./evals/dashboard.ts";
+import { evalRoutes } from "./evals/routes.ts";
 import { feedRoutes } from "./feed/routes.ts";
 import { Files } from "./files.ts";
 import { GoogleAuth } from "./google-auth.ts";
@@ -33,6 +42,7 @@ import { localizationRoutes } from "./localization/routes.ts";
 import { proactiveRoutes } from "./proactive/routes.ts";
 import { rateLimit } from "./rate-limit.ts";
 import { spacesRoutes } from "./spaces/routes.ts";
+import { ThreadService } from "./threads.ts";
 import { WorkspaceService } from "./workspace.ts";
 
 export async function createApp(
@@ -76,8 +86,8 @@ export async function createApp(
   const browser = new BrowserService(db, config, auth, files);
   const computer = new ComputerService(db, config, options.docker);
   agent = new AgentService(db, config, workspace, files, actions, browser, computer);
-  const intelligence = new CopilotKitIntelligence({ apiKey: config.intelligenceApiKey });
-  const runtime = makeRuntime(config, agent, auth, intelligence);
+  const threads = new ThreadService(db);
+  const chatRuntime = createLocalChatRuntime(config, agent);
   const app = new Hono<{ Variables: { owner: string } }>();
   const origins = new Set([...config.allowedOrigins, new URL(config.publicUrl).origin]);
   app.use("*", async (c, next) => {
@@ -132,6 +142,10 @@ export async function createApp(
       browserConfigured: Boolean(config.workerUrl && config.workerToken),
     }),
   );
+  app.get("/eval-dashboard", (c) => {
+    const webAppUrl = config.allowedOrigins[0] ?? "http://localhost:8081";
+    return c.html(renderEvalDashboardHtml({ webAppUrl }));
+  });
   let loginWindow = 0,
     loginAttempts = 0;
   app.post("/api/session", async (c) => {
@@ -199,6 +213,7 @@ export async function createApp(
   app.route("/api/feed", feedRoutes(agent.feed));
   app.route("/api/proactive", proactiveRoutes(agent.proactive));
   app.route("/api/localization", localizationRoutes(agent.localization));
+  app.route("/api/evals", evalRoutes(agent.evals));
   app.route("/api/computer", computerRoutes(computer, files));
   app.get("/api/calendars", async (c) => c.json(await workspace.calendars(c.get("owner"))));
   app.get("/api/calendar/events", async (c) => {
@@ -259,36 +274,51 @@ export async function createApp(
       201,
     );
   });
-  app.get("/api/main-thread", async (c) => {
-    const owner = c.get("owner");
-    await db.insertIfAbsent(owner, "conversation-settings", {
-      id: "main",
-      threadId: randomUUID(),
-      existing: false,
+  app.get("/api/main-thread", async (c) => c.json(await threads.ensureMainThread(c.get("owner"))));
+  app.get("/api/threads", async (c) => {
+    const query = z
+      .object({
+        includeArchived: z.enum(["true", "false"]).optional(),
+        limit: z.coerce.number().int().min(1).max(200).optional(),
+      })
+      .parse(c.req.query());
+    const list = await threads.list(c.get("owner"), {
+      includeArchived: query.includeArchived === "true",
+      limit: query.limit,
     });
-    const main = await db.get<{ threadId: string }>(owner, "conversation-settings", "main");
-    if (!main) throw new AppError("Main conversation could not be loaded", 503);
-    try {
-      await intelligence.getOrCreateThread({
-        threadId: main.threadId,
-        userId: owner,
-        agentId: "default",
-      });
-    } catch {
-      throw new AppError(
-        "Main conversation is unavailable. Check the Rich Threads connection and try again.",
-        502,
-      );
-    }
-    return c.json({ threadId: main.threadId, existing: true });
+    return c.json({ threads: list });
+  });
+  app.post("/api/threads", async (c) => {
+    const raw = await c.req.text();
+    const body = createThreadSchema.parse(raw ? JSON.parse(raw) : {});
+    const created = await threads.getOrCreate(c.get("owner"), body.id ?? randomUUID(), body.name);
+    return c.json(created, 201);
+  });
+  app.get("/api/threads/:id", async (c) => {
+    const thread = await threads.get(c.get("owner"), c.req.param("id"));
+    if (!thread) throw new AppError("Conversation not found", 404);
+    return c.json(thread);
+  });
+  app.put("/api/threads/:id/messages", async (c) => {
+    const body = z.object({ messages: z.array(messageSchema).max(1000) }).parse(await c.req.json());
+    const summary = await threads.saveMessages(c.get("owner"), c.req.param("id"), body.messages);
+    return c.json({ ok: true, thread: summary });
+  });
+  app.patch("/api/threads/:id", async (c) => {
+    const body = updateThreadSchema.parse(await c.req.json());
+    const updated = await threads.update(c.get("owner"), c.req.param("id"), body);
+    return c.json(updated);
+  });
+  app.delete("/api/threads/:id", async (c) => {
+    await threads.remove(c.get("owner"), c.req.param("id"));
+    return c.json({ ok: true });
   });
   app.get("/api/conversation", async (c) =>
     c.json((await db.get(c.get("owner"), "conversations", "default")) ?? { messages: [] }),
   );
   app.put("/api/conversation", async (c) => {
     const body = await c.req.json();
-    const messages = z.array(z.unknown()).max(1000).parse(body.messages);
-    for (const message of messages) MessageSchema.parse(message);
+    const messages = z.array(messageSchema).max(1000).parse(body.messages);
     await db.put(c.get("owner"), "conversations", { id: "default", messages });
     return c.json({ ok: true });
   });
@@ -383,26 +413,92 @@ export async function createApp(
     await browser.input(c.get("owner"), c.req.param("id"), await c.req.json());
     return c.json({ ok: true });
   });
-  app.all("/api/copilotkit/*", async (c) => {
+  app.get("/api/chat/info", (c) =>
+    c.json({
+      mode: "sse",
+      provider: config.agentBackend,
+      configured: agentConfigured(config),
+      model: config.model ?? null,
+    }),
+  );
+  app.post("/api/chat/stop/:threadId", (c) => {
+    const stopped = chatRuntime.stop(c.get("owner"), c.req.param("threadId"));
+    return c.json({ ok: true, stopped });
+  });
+  app.post("/api/chat/stream", async (c) => {
     if (!agentConfigured(config))
       throw new AppError(
         "Configure a model and provider API key, or a valid AG-UI endpoint, to start chat",
         503,
       );
-    const response = await runtime.fetch(c.req.raw);
-    // Runtime 1.70 emits SSE strings; a WHATWG Response body requires byte chunks.
-    const encoder = new TextEncoder();
-    const body = response.body?.pipeThrough(
-      new TransformStream({
-        transform(chunk, controller) {
-          controller.enqueue(typeof chunk === "string" ? encoder.encode(chunk) : chunk);
+    const owner = c.get("owner");
+    const input = runAgentInputSchema.parse(await c.req.json());
+    if (chatRuntime.isRunning(owner, input.threadId)) {
+      return c.json(
+        { error: `Thread ${input.threadId} is locked`, code: "agent_thread_locked" },
+        409,
+      );
+    }
+    // Persist the incoming user turn locally right away so reloads never lose the prompt.
+    await threads.saveMessages(owner, input.threadId, input.messages);
+    c.header("X-Accel-Buffering", "no");
+    return streamSSE(c, async (stream) => {
+      const eventStream = chatRuntime.run(owner, input, c.req.raw.signal);
+      let queue: BaseEvent[] = [];
+      let done = false;
+      let notify: (() => void) | undefined;
+      const wake = () => {
+        if (notify) {
+          const fn = notify;
+          notify = undefined;
+          fn();
+        }
+      };
+      const subscription = eventStream.subscribe({
+        next: (event) => {
+          queue.push(event);
+          wake();
         },
-      }),
-    );
-    return new Response(body, { status: response.status, headers: response.headers });
+        error: (err) => {
+          queue.push({
+            type: EventType.RUN_ERROR,
+            threadId: input.threadId,
+            runId: input.runId,
+            message: err instanceof Error ? err.message : String(err),
+          });
+          done = true;
+          wake();
+        },
+        complete: () => {
+          done = true;
+          wake();
+        },
+      });
+      stream.onAbort(() => {
+        subscription.unsubscribe();
+        chatRuntime.stop(owner, input.threadId);
+        done = true;
+        wake();
+      });
+      while (true) {
+        if (queue.length > 0) {
+          const batch = queue;
+          queue = [];
+          for (const ev of batch) {
+            await stream.writeSSE({ data: JSON.stringify(ev) });
+          }
+          continue;
+        }
+        if (done) break;
+        await new Promise<void>((resolve) => {
+          notify = resolve;
+        });
+      }
+      subscription.unsubscribe();
+    });
   });
   app.get("/", (c) =>
     c.json({ name: "OpenFuse", app: "http://localhost:8081", health: "/api/health" }),
   );
-  return { app, auth, files, actions, workspace, agent, computer };
+  return { app, auth, files, actions, workspace, agent, computer, threads };
 }

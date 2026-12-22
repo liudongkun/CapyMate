@@ -80,7 +80,7 @@ test("a new install keeps its computer name after restart", async (t) => {
   for (let start = 0; start < 2; start++) {
     const db = await createStore();
     t.after(() => db.close());
-    const started = { ...config(directory), intelligenceApiKey: "test-project-key-never-sent" };
+    const started = { ...config(directory) };
     await createApp(db, started);
     names.push(started.computerDeploymentId);
     containers.push(computerIdentity(started, "local-user").container);

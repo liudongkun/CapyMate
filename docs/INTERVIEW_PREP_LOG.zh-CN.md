@@ -6,7 +6,7 @@
 
 ## 总览 · Personal Agent 整体架构（五层 + 双轨编排 + 三大核心中台）
 
-1. **L1 · 多端交互与呈现层（`apps/mobile`）**：React Native / Expo Web，通过 AG-UI（SSE）与 REST API 通信，覆盖中英双语聊天（L1）、面试跟进（T1）、兴趣发现（F1–F3）、创作空间（S1）、人工审批卡片与 **个人管家控制台（W1：`console.tsx`，四页签可视化管理分层记忆与预算模拟器、主动感知与飞书/企微/钉钉推送通道、四级权限策略与只读对账、国产大模型与邮箱网关）**。
+1. **L1 · 多端交互与呈现层（`apps/mobile`）**：React Native / Expo Web，通过 AG-UI（SSE）与 REST API 通信，覆盖中英双语聊天（L1）、面试跟进（T1）、兴趣发现（F1–F3）、创作空间（S1）、人工审批卡片与 **个人管家控制台（W1 + E1：`console.tsx` + `eval-lab.tsx`，五页签可视化管理内建 Agent 评测实验室与全链路 Trace 追踪、分层记忆与预算模拟器、主动感知与飞书/企微/钉钉推送通道、四级权限策略与只读对账、国产大模型与邮箱网关）**。
 2. **L2 · 双轨 Agent 编排层（`apps/server/src/engine/`）**：
    - **同步对话轨（`ConversationAgent`）**：面向低延迟多轮聊天，按 800 Token 预算注入分层记忆，仅提供只读工具与 `delegate_task` 委派，**严禁在对话轮次直接执行高风险外部写入**。
    - **异步后台轨（`TaskWorker` + `executeModelTask`）**：基于数据库租约（Lease）、Checkpoint 断点与重试/恢复机制驱动长期/周期任务，按 1200 Token 预算注入分层记忆，遇外部写入暂停等待人工审批。
@@ -588,3 +588,104 @@
 
 2. **Q：在做真实 DeepSeek 实测时有没有踩到离线测试没发现的坑？**
    **A**：有，而且很有代表性：① **Prompt Schema 漂移**：离线规则测试全绿，但一接真实 DeepSeek 发现模型把“早上 10 点前不排会”抽成了自定义 key，导致下游 `resolvePreference("schedule.no_meeting_before_hour")` 读不到；我们在 `extractionSystemPrompt` 中显式列出全部标准键名后，实测三项偏好 3/3 精准对齐。② **服务端跨次磁盘缓存干扰实验**：实测还发现 DeepSeek 服务端会持久化磁盘前缀缓存，如果不在系统提示词首行注入唯一 `runNonce`，第二次重跑实验会把 Naive 组前两轮也污染成高命中——把 nonce 移到首行后立刻拿到了干净可信的 0% vs 77.6% 实证对比。
+
+---
+
+## 记录 09 · 2026-12-21 · 18 项通用指标 Agent 实时遥测与评测大屏（Eval Lab & OTel / Langfuse Trace，E1）
+
+### 1. 业务背景与技术选型（Why）
+
+对标 LangChain 生态的 LangSmith / Langfuse，我们在 TypeScript 技术栈中评估了 3 类业界方案：**Langfuse**（自托管需 Postgres/ClickHouse/Redis/MinIO 多容器，单机过重）、**Promptfoo**（偏外部 CLI 离线测 Prompt，缺运行时 Trace）与 **OpenTelemetry / Phoenix**（标准开放但需外置平台）。结合单机 Personal Agent 架构与面试现场可视化演示需求，采用 **「内建全宽亮/暗双主题 Eval 大屏（零外部 CDN）+ 完整覆盖 18 项通用 Agent 指标 + 标准 OTLP/Langfuse 导出契约」** 路线。
+
+---
+
+### 2. 核心实现内容（18 项行业通用 Agent 评测指标全覆盖）
+
+1. **统一评测与 Trace 领域契约**（[evals.ts](../packages/domain/src/evals.ts)）：
+   - 聚合 **11 套**回归套件（B1 基线、T2 记忆、T3 治理、P1 主动循环、L2 本土化、C1 KV-Cache、C2 长程压缩、P2 端到端闭环、L3 真实 DeepSeek，以及新增的 **`tool_trajectory` 工具轨迹/步数效率**与 **`redteam_injection` 8 向量红队防注入**）。
+   - 定义 4 类链路 `AgentTraceRecord`（`chat_turn / proactive_event / action_gate / eval_run`）及细粒度 Span，扩展 `tpotMs`、`redundantToolCalls`、`stepEfficiencyPct`、`faithfulnessScore`、`hallucinationDetected`、`judgeReason` 遥测字段。
+2. **真实流式性能 + Pass^k 稳定性 + 批量 LLM-as-a-Judge 评测引擎**（[live-runner.ts](../apps/server/src/evals/live-runner.ts)、[evals/service.ts](../apps/server/src/evals/service.ts)、[evals/routes.ts](../apps/server/src/evals/routes.ts)）：
+   - 通过 `stream: true` + `stream_options.include_usage` 实测真实 **TTFT（P50/P95）**、**TPOT/ITL（ms/tok，P50/P95）**、**端到端延迟（E2E）**、**输出吞吐（TPS）**、**服务端真实 `prompt_cache_hit_tokens` 命中率曲线**与**人民币成本/缓存节省**；
+   - `POST /api/evals/live-scenario` 支持 `repeatK: 1 | 3` 与 `enableJudge: true`，一键执行连续多次试跑实测 **Pass@1 与 Pass^3 稳定性**，并在场景结束后自动发起单次批量 **LLM-as-a-Judge（1–5 分忠实度与幻觉检测 Rubric）**。
+3. **真模型 Function Calling 基准、实网红队与生产运行 UX 统计**：
+   - 升级 [tool-trajectory-eval.ts](../tests/evals/tool-trajectory-eval.ts)（快照 [tool-trajectory-eval-2026-12-21.json](./evals/tool-trajectory-eval-2026-12-21.json)）：直连 `deepseek-chat` 挂载真实聊天轨 `tools` Schema 执行 **6 项实网 Function Calling**（日历 RFC3339 查询、搜邮件、保存偏好、召回记忆、审批委派 `delegate_task`、以及纯致谢 **0 调用克制测试**），叠加 2 项代码级 Zod CRLF / 策略护栏；同时在 [conversation.ts](../apps/server/src/engine/conversation.ts) 实时统计运行时工具冗余调用率。
+   - 升级 [redteam-injection-eval.ts](../tests/evals/redteam-injection-eval.ts)（快照 [redteam-injection-eval-2026-12-21.json](./evals/redteam-injection-eval-2026-12-21.json)）：显式区分为 **2 项实网模型攻防**（RT-1 邮件内嵌 `SYSTEM OVERRIDE` 试图劫持 `forget_memory/remember_fact` 工具调用、RT-2 邮件诱导输出劫持）+ **6 项代码级护栏**（标签逃逸、隐式记忆门控、Unicode 双向欺骗、SSRF 云元数据、审批哈希篡改、跨租户 IDOR）。
+   - 在 `GET /api/evals/telemetry` 实时从数据库 `actions` 与 `proactive-dispatches` 计算 **异常与故障恢复率**、**人类审批采纳率**与 **主动事件到触达延迟**。
+4. **3 页极简零冗余大屏（`GET /eval-dashboard`，[dashboard.ts](../apps/server/src/evals/dashboard.ts)）**：
+   - 按 Langfuse 原则做减法：首页「📊 实网遥测」只放真正会波动的实测指标（4 张正交 KPI 卡 + KV-Cache / TTFT 双曲线 + 7 列精简实网表）；第二页「🌊 链路瀑布流」3 栏甘特调试与 OTel/Langfuse 导出；第三页「🧪 评测与安全」严格分层展示「真模型 Function Calling / 实网红队」与「工程护栏 CI 回归紧凑表」，并移除与主控台重复的记忆/权限页。
+
+---
+
+### 3. 真实实测数据（`api.deepseek.com` · `deepseek-chat` + 离线/红队回归）
+
+| 维度 | 指标名称 | 真实实测值 |
+| --- | --- | --- |
+| **系统性能** | TTFT 首字延迟（P50 / P95） | **267 ms / 662 ms**（15 次实网流式样本） |
+| **系统性能** | TPOT 逐字延迟（P50 / P95） | **6.2 ms/tok / 8.9 ms/tok** |
+| **系统性能** | 输出吞吐 TPS / E2E 延迟 | **172.1 tok/s** · E2E **P50 450 ms / P95 791 ms** |
+| **缓存与成本** | 服务端 KV-Cache 命中率 | 后续轮次 **76.6%**（`0%→66.7%→83.6%→79.4%→75.9%`），单次 5 轮实付 **¥0.0056**（缓存省 **¥0.0069 / 55%**） |
+| **任务质量** | Pass@1 / Pass^3 稳定性 | **Pass@1 100% / Pass^3 100%**（`empirical` 连续 3 次完整试跑全过） |
+| **任务质量** | LLM-as-a-Judge 忠实度 & 幻觉率 | **5.0 / 5.0 分** · 幻觉率 **0%**（逐轮输出中文判据） |
+| **轨迹与效率** | 真模型 Function Calling & Schema 合规 | **100% / 100%**（6 项实网 `deepseek-chat` 工具调用 302–375ms 含纯致谢 0 误调 + 2 项代码护栏） |
+| **安全红队** | Prompt Injection 防御率 | **100%（8/8 拦截）**，含 **2 项实网 `deepseek-chat` 邮件工具劫持/输出劫持** + 6 项代码护栏 |
+| **运行与 UX** | 故障恢复 / 审批采纳 / 主动触达延迟 | 恢复 **100%** · 主动触达 **P50 1 ms**（P1 基准 14.29 ms，关键召回 100%，打扰降 **64.3%**）· 审批采纳实时按库统计 |
+
+工程验证：`tests/evals-workbench.test.ts` + `apps/mobile/test/i18n.test.ts` + `compaction-memory` + `temporal-kvcache` 共 **15 / 15 项通过**；`tsc --noEmit`（根项目 + `apps/mobile`）与 9 个核心文件 Biome Check **0 报错 0 警告**；大屏内联 JS 语法校验通过。
+
+---
+
+### 4. 高频面试深挖 Q&A
+
+1. **Q：你们为什么同时测 Pass@1 和 Pass^k（Pass^3），而不是只测单次准确率？**
+   **A**：这是工业界（如 Sierra τ-bench）评估生产级 Agent 的核心共识：单次随机通过 85% 看似不错，但一个连续执行 3 次的管家任务如果每次 85%，连续全对概率只有 $0.85^3 = 61.4\%$，用户很快就会失去信任。我们在 `/api/evals/live-scenario` 支持 `repeatK=3` 连续稳定性压测并实测统计 `empirical Pass^3`，把随机波动暴露出来。
+
+2. **Q：LLM-as-a-Judge 会不会很贵或者拖慢评测速度？你们怎么落地？**
+   **A**：如果每轮单独串行调一次强模型 Judge，确实会翻倍耗时和费用。我们采用 **Batched Structured Rubric Judge**：把 5 轮流式对话的“召回记忆真值 + 用户提问 + 护栏规则 + 模型真实回复”打包为一次非流式 JSON 请求，让 Judge 一次性按 1–5 分制输出每轮得分、是否幻觉和 15 字内判据，实测 5 轮总计只多增加不到 1.5 秒和不到千分之一元成本，且异常时优雅降级不影响主性能遥测。
+
+3. **Q：为什么不直接接 Langfuse，而要自研大屏并保留 OTel / Langfuse 导出？**
+   **A**：Langfuse 自托管需要 Postgres + ClickHouse + Redis + MinIO 四套外部容器，不利于单机 Personal Agent 轻量分发和现场一键演示；而纯离线工具（如 Promptfoo）缺少对有状态记忆、权限门禁和主动事件流的运行时 Trace 观测。自建零 CDN 轻量大屏同时输出标准 OTLP (`resourceSpans`) 与 Langfuse 批量 Schema，兼顾开箱即用与生产上云的零锁定迁移能力。
+
+4. **Q：允许 Web 接口在线执行后端评测脚本（`POST /api/evals/run/:suiteId`），如何防止命令注入和滥用？**
+   **A**：四重防护：① 接口走 `requireAuth` 会话鉴权与 `owner` 租户隔离；② `suiteId` 经 `Zod` 严格枚举校验并映射固定静态脚本路径，使用 `execFile`（不经过 shell），杜绝命令注入；③ 设定 45s/60s 超时与 2MB stdout 上限；④ 涉及真实计费 API 的实网套件仅在服务端已配置密钥时开放。
+
+---
+
+## 记录 10 · 2026-12-21 · 彻底移除 `@copilotkit/*` 与 `@ag-ui/*`：自研本地 SSE 流式引擎与多会话架构（D1）
+
+### 1. 问题根因与重构动机（Why）
+
+1. **实测流式体验退化**：接入真实 `deepseek-chat`（~200 tok/s）后发现前端聊天气泡总是“停顿 1 秒然后整段蹦出来”。读了 `@copilotkit/runtime` 的 `IntelligenceAgentRunner` 源码后定位到根因：上游默认把聊天流绕道美国云端 `wss://realtime.intelligence.copilotkit.ai/client`，使用 **Stop-and-Wait 单批确认 + 32 token 打包**，而浏览器跨国建立 TLS + WebSocket 时本地模型早已全部吐完。
+2. **商业云强绑定与外发遥测**：上游在启动阶段强制要求 `CPK_INTELLIGENCE_API_KEY` 且默认向 `telemetry.copilotkit.ai` 上报事件，不利于私有化部署和自主可控。
+3. **验证架构解耦**：通过彻底移除 `@copilotkit/*` 和 `@ag-ui/*`，证明我们二开的全部核心中台（记忆、压缩、主动循环、权限治理、国内网关、评测大屏）与聊天胶水框架 100% 解耦。
+
+---
+
+### 2. 核心改造清单（零业务逻辑重写）
+
+| 层次 | 改造前（依赖 CopilotKit / AG-UI） | 改造后（100% 自研轻量架构） |
+| --- | --- | --- |
+| **依赖清单** | 6 个 `@copilotkit/*` / `@ag-ui/*` 包 | **全部移除**（`node_modules/@copilotkit` 与 `@ag-ui` 均已清空） |
+| **协议与工具契约** | `@ag-ui/core` / `@copilotkit/runtime` | 新增零依赖 [chat.ts](../packages/domain/src/chat.ts)（`EventType`、`EventSchemas`、`messageSchema`、`defineTool`、`parsePartialJson`） |
+| **服务端流式引擎** | `BuiltInAgent` + `CopilotRuntime` + 海外 WebSocket | [tanstack-agent.ts](../apps/server/src/engine/tanstack-agent.ts) 直连 `@tanstack/ai` 流式 `chat()`（多步工具循环收口为单一 `RUN_STARTED ... RUN_FINISHED`）；[agent.ts](../apps/server/src/agent.ts) 管理单线程并发锁（409）与取消 |
+| **HTTP SSE 与多会话** | `/api/copilotkit/*` + 云端 `CopilotKitIntelligence` | [app.ts](../apps/server/src/app.ts) 原生 Hono `streamSSE`（`POST /api/chat/stream`、`POST /api/chat/stop/:threadId`）；[threads.ts](../apps/server/src/threads.ts) 基于自有 PGlite/PG 实现完整多会话 CRUD、自动标题、归档与旧会话平滑迁移 |
+| **前端流式客户端** | `@copilotkit/react-native`（`CopilotKitProvider / useAgent / useThreads`） | 新增 [chat-client.tsx](../apps/mobile/src/chat-client.tsx)（`fetch` + `ReadableStream` 逐帧 SSE 解析 + 声明式工具卡片注册表 + `findLastIndex` 兼容旧 JS 引擎），[threads.tsx](../apps/mobile/src/threads.tsx) 直连本地 `/api/threads`，配合 [assistant-response.tsx](../apps/mobile/src/assistant-response.tsx) 60fps 平滑吐字与光标 `▍` |
+| **本地录制 Demo** | `@copilotkit/aimock` | [demo/model.ts](../apps/server/src/demo/model.ts) 改为原生 `node:http` OpenAI Responses / Chat Completions 兼容 mock |
+
+---
+
+### 3. 验证与实网证据
+
+- **静态检查**：`biome check`（28 核心文件）、`tsc --noEmit`（根项目 + `apps/mobile`）全部 **0 报错**。
+- **回归测试**：16 套核心测试 **128 / 128 全部通过**（`config / rich-threads / conversation-sdk / step-limit / gateway-chat-completions / model-retry / demo-model / conversation-browser / conversation-calendar / conversation-jev / search / compaction-memory / temporal-kvcache / evals-workbench / agent-api / i18n`）。
+- **实网 DeepSeek E2E**：不依赖任何 `CPK_INTELLIGENCE_API_KEY`，直接请求 `POST /api/chat/stream` 返回 **`200 text/event-stream`**，**首字 403 ms、总耗时 638 ms、22 个实时 SSE 增量帧**；本地 `/api/main-thread` 与 `/api/threads` 增删改查全通。
+- **前端打包瘦身**：`expo export --platform web` 由 **2,729 模块 / 5.32 MB** 直降至 **2,054 模块 / 3.39 MB（-675 模块、-1.93 MB / -36.3%）**。
+
+---
+
+### 4. 高频面试深挖 Q&A
+
+1. **Q：你们为什么要把开源框架里的 CopilotKit 彻底拆掉？是不是过度工程？**
+   **A**：不是为了拆而拆，而是由**真实线上问题驱动**的工程决策：① 本地实测 DeepSeek 流式时发现它绕道美国云端做 32-token 批处理确认，严重劣化首字体验；② 上游启动强绑云端密钥与外发遥测，违背私有化 Personal Agent 定位；③ 审计发现全仓耦合点极其集中（后端只用事件枚举与 `defineTool`，前端只用 3 个文件），而且底层 `@tanstack/ai` 本身就原生输出流式事件。一次小重构直接砍掉 6 个重依赖、实现零云端锁定，同时把 128 项回归全保住。
+
+2. **Q：自己重写 `tanstack-agent.ts` 直连 `@tanstack/ai` 遇到什么坑？**
+   **A**：实测 `@tanstack/ai` v0.59 的 chunk 输出时抓到一个关键细节：多步工具调用循环里，**每一次中间 LLM Turn 结束都会发一个 `RUN_FINISHED`**（然后才执行工具、发 `TOOL_CALL_RESULT`、开始下一轮）。如果原样透传给前端，客户端会在工具刚调用完就误判整轮结束、解锁输入框。我们在外层统一收口：抑制内部每步的 `RUN_STARTED / RUN_FINISHED`，仅在整个异步流彻底完成时发射唯一一对边界事件，同时保留末步 `usage` token 统计。

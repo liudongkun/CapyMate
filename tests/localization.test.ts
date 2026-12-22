@@ -26,7 +26,6 @@ function testConfig(dir: string): Config {
     publicUrl: "http://localhost:8787",
     dataDir: dir,
     agentBackend: "sample",
-    intelligenceApiKey: "test-project-key-never-sent",
     googleRedirectUri: "http://localhost:8787/api/google/callback",
     allowedOrigins: [],
   };

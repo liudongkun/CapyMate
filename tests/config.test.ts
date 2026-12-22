@@ -24,37 +24,17 @@ const sampleConfig: Config = {
   allowedOrigins: ["http://localhost:8081"],
 };
 
-function liveConfig(intelligenceApiKey?: string): Config {
-  return {
-    ...sampleConfig,
-    mode: "live",
-    agentBackend: "model",
-    intelligenceApiKey,
-  };
-}
-
-const missingKeyMessage =
-  "OpenFuse requires CPK_INTELLIGENCE_API_KEY. " +
-  "Run `npx copilotkit@latest login` and `npx copilotkit@latest project select`, " +
-  "then set the generated server-only key. " +
-  "See https://docs.copilotkit.ai/intelligence/connect-your-runtime";
-
-test("every API mode rejects a missing or blank Intelligence key", () => {
-  for (const mode of [sampleConfig, liveConfig()]) {
-    for (const key of [undefined, "", " \t\n"]) {
-      assert.throws(() => assertApiDeploymentConfig({ ...mode, intelligenceApiKey: key }), {
-        name: "Error",
-        message: missingKeyMessage,
-      });
-    }
-  }
-});
-
-test("every API mode accepts a non-empty Intelligence key", () => {
-  for (const mode of [sampleConfig, liveConfig()]) {
-    assert.doesNotThrow(() =>
-      assertApiDeploymentConfig({ ...mode, intelligenceApiKey: "test-project-key-never-sent" }),
-    );
+test("API startup no longer requires any external CopilotKit Intelligence key", () => {
+  assert.doesNotThrow(() => assertApiDeploymentConfig(sampleConfig));
+  assert.doesNotThrow(() =>
+    assertApiDeploymentConfig({ ...sampleConfig, mode: "live", agentBackend: "model" }),
+  );
+  const previous = process.env.CPK_INTELLIGENCE_API_KEY;
+  delete process.env.CPK_INTELLIGENCE_API_KEY;
+  try {
+    assert.equal(readConfig().mode, "sample");
+  } finally {
+    if (previous !== undefined) process.env.CPK_INTELLIGENCE_API_KEY = previous;
   }
 });
 
@@ -66,7 +46,6 @@ test("web search is enabled by default with an explicit opt-out", (t) => {
   process.env.WORKSPACE_MODE = "sample";
   process.env.AGENT_BACKEND = "model";
   process.env.HOST = "127.0.0.1";
-  process.env.CPK_INTELLIGENCE_API_KEY = "test-project-key-never-sent";
   delete process.env.WEB_SEARCH_ENABLED;
   assert.equal(readConfig().webSearchEnabled, true);
   for (const value of ["true", "", "1", "TRUE"]) {
@@ -78,14 +57,11 @@ test("web search is enabled by default with an explicit opt-out", (t) => {
 });
 
 test("Jev mode is off by default and validates explicit modes", async () => {
-  const { readConfig } = await import("../apps/server/src/config.ts");
   const old = {
     JEV_MODE: process.env.JEV_MODE,
     TYPESAFE_API_KEY: process.env.TYPESAFE_API_KEY,
-    CPK_INTELLIGENCE_API_KEY: process.env.CPK_INTELLIGENCE_API_KEY,
   };
   try {
-    process.env.CPK_INTELLIGENCE_API_KEY = "test-project-key-never-sent";
     delete process.env.JEV_MODE;
     assert.equal(readConfig().jevMode, "off");
     process.env.JEV_MODE = "sample";
@@ -121,19 +97,16 @@ test("environment variables that override a different .env value are reported by
 });
 
 test("computer provider defaults to Docker and e2b-desktop requires a server-side key", async () => {
-  const { readConfig } = await import("../apps/server/src/config.ts");
   const keys = [
     "COMPUTER_PROVIDER",
     "COMPUTER_ENABLED",
     "E2B_API_KEY",
     "COMPUTER_E2B_TEMPLATE",
     "COMPUTER_DEPLOYMENT_ID",
-    "CPK_INTELLIGENCE_API_KEY",
   ];
   const old = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
   try {
-    process.env.CPK_INTELLIGENCE_API_KEY = "test-project-key-never-sent";
-    for (const key of keys.slice(0, 5)) delete process.env[key];
+    for (const key of keys) delete process.env[key];
     assert.equal(readConfig().computerProvider, "docker");
     process.env.COMPUTER_DEPLOYMENT_ID = " ";
     assert.equal(readConfig().computerDeploymentId, undefined);
@@ -145,7 +118,6 @@ test("computer provider defaults to Docker and e2b-desktop requires a server-sid
     process.env.E2B_API_KEY = " ";
     assert.throws(() => readConfig(), /E2B_API_KEY/);
     process.env.E2B_API_KEY = "fixture-key";
-    // A team-wide sandbox namespace needs an explicit, unique deployment id.
     assert.throws(() => readConfig(), /COMPUTER_DEPLOYMENT_ID/);
     process.env.COMPUTER_DEPLOYMENT_ID = "fixture-deployment";
     const config = readConfig();
@@ -164,7 +136,6 @@ test("installs from before the rename keep their access key and data directory",
   const key = "k".repeat(24);
   assert.equal(accessKeyFromEnv({ OPENFUSE_ACCESS_KEY: key }), key);
   assert.equal(accessKeyFromEnv({ OPENFUSE_ACCESS_KEY: key, OPENMUSE_ACCESS_KEY: "old" }), key);
-  // Legacy names, kept so existing installs keep working.
   assert.equal(accessKeyFromEnv({ OPENMUSE_ACCESS_KEY: key }), key);
   assert.equal(accessKeyFromEnv({ OPENFUSE_ACCESS_KEY: "", OPENMUSE_ACCESS_KEY: key }), key);
   assert.equal(accessKeyFromEnv({}), undefined);

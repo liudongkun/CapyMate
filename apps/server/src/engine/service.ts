@@ -28,6 +28,7 @@ import { ComputerService } from "../computer.ts";
 import type { Config } from "../config.ts";
 import type { Store } from "../db.ts";
 import { AppError } from "../errors.ts";
+import { EvalService } from "../evals/service.ts";
 import { FeedService } from "../feed/service.ts";
 import type { Files } from "../files.ts";
 import { InterviewService } from "../interviews/service.ts";
@@ -63,6 +64,7 @@ export class AgentService {
   readonly feed: FeedService;
   readonly proactive: ProactiveService;
   readonly localization: LocalizationService;
+  readonly evals: EvalService;
   private maintenance?: ReturnType<typeof setInterval>;
   private refreshing = false;
   constructor(
@@ -83,6 +85,7 @@ export class AgentService {
       this.proactive.onInterviewMailsIngested(owner, mails, now).then(() => undefined),
     );
     this.localization = new LocalizationService(this);
+    this.evals = new EvalService(db);
     this.worker = new TaskWorker(db, (owner, task, context) => this.execute(owner, task, context), {
       settled: (owner, task) => this.publishOutcome(owner, task),
     });

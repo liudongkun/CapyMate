@@ -1,12 +1,3 @@
-import {
-  type Message,
-  type ToolMessage,
-  useAgent,
-  useAgentContext,
-  useCopilotKit,
-  useRenderTool,
-  useRenderToolCall,
-} from "@copilotkit/react-native/headless";
 import { ArrowDown, ArrowUp, FileText, RotateCcw, Square, X } from "lucide-react-native";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
@@ -26,15 +17,17 @@ import { useAgentWorkspace } from "./agent-workspace";
 import { AssistantResponse } from "./assistant-response";
 import { BackgroundUpdates } from "./background-updates";
 import { BrowserRunContext, BrowserToolCard } from "./browser-tool-card";
+import {
+  type Message,
+  type ToolMessage,
+  useAgentContext,
+  useLocalChatStream,
+  useRenderTool,
+  useRenderToolCall,
+} from "./chat-client";
 import { BrowserThreadCard } from "./computer";
 import { ConversationQueue, type QueuedMessage } from "./conversation-queue";
-import {
-  ConversationTurnError,
-  replayedRunError,
-  runConversationTurn,
-  showsRunError,
-  threadLocked,
-} from "./conversation-run";
+import { ConversationTurnError, threadLocked } from "./conversation-run";
 import { DesktopToolCard } from "./desktop-tool-card";
 import { t, useLanguage } from "./i18n";
 import { confirmedJevSelection, displayJevUserMessage, latestJevPanelId } from "./jev-actions";
@@ -308,10 +301,9 @@ export function ChatScreen({
   const { enabled: richThreads, mainId, claimPrompt } = useFuseThread();
   const selection = thread || { id: "local", existing: false };
   const threadId = richThreads ? selection.id : "local-main";
-  const agentId = `openfuse-${threadId}`;
-  const { agent, isReady } = useAgent({ agentId, runtimeAgentId: "default", threadId });
-  const { copilotkit } = useCopilotKit();
+  const agent = useLocalChatStream(threadId);
   const renderToolCall = useRenderToolCall();
+  const isReady = agent.isReady;
   const [draft, setDraft] = useState("");
   const [focused, setFocused] = useState(false);
   const [inputHeight, setInputHeight] = useState(44);
@@ -319,7 +311,6 @@ export function ChatScreen({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [loaded, setLoaded] = useState(false);
-  // Replayed messages show before connectAgent returns; new turns wait until it does.
   const [syncing, setSyncing] = useState(false);
   const [picking, setPicking] = useState(false);
   const [attachments, setAttachments] = useState<string[]>([]);
@@ -335,10 +326,6 @@ export function ChatScreen({
   const [saveError, setSaveError] = useState("");
   const [historyError, setHistoryError] = useState("");
   const [historyAttempt, setHistoryAttempt] = useState(0);
-  // Loads still replaying history. A count, so an old load finishing does not end a newer one.
-  const replaying = useRef(0);
-  // Set while a queued message is being sent, so a lock refusal holds it instead of failing.
-  const queuedTurn = useRef(false);
   const [keyboardPadding, setKeyboardPadding] = useState(0);
 
   useEffect(() => {
@@ -356,34 +343,21 @@ export function ChatScreen({
     };
   }, []);
   useEffect(() => {
-    if (!isReady) return;
     let active = true;
     setHistoryError("");
     setLoaded(false);
     setSyncing(false);
-    const replay = agent.subscribe({
-      onMessagesChanged: ({ messages }) => {
-        if (active && richThreads && messages.length) setLoaded(true);
-      },
-    });
     async function hydrate() {
       try {
         if (richThreads) {
           if (selection.existing) {
-            // Replaying history re-emits past RUN_ERROR events; only connection failures block loading.
-            // connectAgent returns once the thread is idle, so it also waits for a reply still
-            // running from before a reload. Sending earlier fails with a thread lock.
-            replaying.current += 1;
             setSyncing(true);
             try {
-              await runConversationTurn(
-                agentId,
-                () => copilotkit.connectAgent({ agent }),
-                (onError) => copilotkit.subscribe({ onError }),
-                [replayedRunError],
+              const doc = await api.request<{ messages: Message[] }>(
+                `/api/threads/${encodeURIComponent(threadId)}`,
               );
+              if (active) agent.setMessages(Array.isArray(doc.messages) ? doc.messages : []);
             } finally {
-              replaying.current -= 1;
               if (active) setSyncing(false);
             }
           }
@@ -404,45 +378,48 @@ export function ChatScreen({
     void hydrate();
     return () => {
       active = false;
-      replay.unsubscribe();
-      if (richThreads) void agent.detachActiveRun().catch(() => {});
     };
-  }, [agent, agentId, api, copilotkit, isReady, historyAttempt, richThreads, selection.existing]);
-  const saveHistory = useCallback(async () => {
-    if (!richThreads) await api.request("/api/conversation", { messages: agent.messages }, "PUT");
-    setSaveError("");
-  }, [agent, api, richThreads]);
+  }, [agent.setMessages, api, historyAttempt, richThreads, selection.existing, threadId]);
+  const saveHistory = useCallback(
+    async (snapshot?: Message[]) => {
+      const payload = snapshot ?? agent.messagesRef.current;
+      if (richThreads) {
+        await api.request(
+          `/api/threads/${encodeURIComponent(threadId)}/messages`,
+          { messages: payload },
+          "PUT",
+        );
+      } else {
+        await api.request("/api/conversation", { messages: payload }, "PUT");
+      }
+      setSaveError("");
+    },
+    [agent.messagesRef, api, richThreads, threadId],
+  );
   /** Runs one turn; "held" means a queued message was refused by a lock and put back on hold. */
   const run = useCallback(
     async (message?: QueuedMessage): Promise<"held" | undefined> => {
       if (runLock.current || agent.isRunning || !isReady || !loaded || syncing)
         throw new Error("The conversation is not ready yet.");
       runLock.current = true;
-      queuedTurn.current = Boolean(message);
       setBusy(true);
       setError("");
       if (message) agent.addMessage({ id: message.id, role: "user", content: message.text });
+      let latestMessages: Message[] | undefined;
       try {
-        await runConversationTurn(
-          agentId,
-          () => copilotkit.runAgent({ agent }),
-          (onError) => copilotkit.subscribe({ onError }),
-        );
+        latestMessages = await agent.runTurn();
         await Promise.all([refresh(), refreshAgent()]);
       } catch (e) {
         if (message && e instanceof ConversationTurnError && e.code === threadLocked) {
-          // The server refused the turn before running it (another reply holds the thread),
-          // so keep the message unsent and on hold instead of reporting a failed turn.
-          agent.setMessages(agent.messages.filter((m) => m.id !== message.id));
+          agent.setMessages(agent.messagesRef.current.filter((m) => m.id !== message.id));
           queue.restore(message);
           queue.pause();
           return "held";
         }
         throw e;
       } finally {
-        queuedTurn.current = false;
         try {
-          await saveHistory();
+          await saveHistory(latestMessages);
         } catch (e) {
           queue.pause();
           setSaveError(
@@ -455,9 +432,11 @@ export function ChatScreen({
       }
     },
     [
-      agent,
-      agentId,
-      copilotkit,
+      agent.addMessage,
+      agent.isRunning,
+      agent.messagesRef,
+      agent.runTurn,
+      agent.setMessages,
       isReady,
       loaded,
       syncing,
@@ -525,22 +504,10 @@ export function ChatScreen({
     if (active && prompt && isReady && loaded && claimPrompt(prompt.id) && prompt.text.trim())
       enqueue(prompt.text);
   }, [active, prompt, isReady, loaded, enqueue, claimPrompt]);
-  useEffect(() => {
-    const subscription = copilotkit.subscribe({
-      onError: (event) => {
-        if (event.context?.agentId && event.context.agentId !== agentId) return;
-        const during = { replaying: replaying.current > 0, queuedTurn: queuedTurn.current };
-        if (!showsRunError(event, during)) return;
-        const failure = event.error instanceof Error ? event.error : new Error(String(event.error));
-        setError(failure.message);
-      },
-    });
-    return () => subscription.unsubscribe();
-  }, [copilotkit, agentId, queue]);
   async function stop() {
     queue.pause();
     try {
-      await copilotkit.stopAgent({ agent });
+      await agent.stop();
     } catch (e) {
       setError(`Could not stop response: ${e instanceof Error ? e.message : String(e)}`);
     }
@@ -580,6 +547,15 @@ export function ChatScreen({
     .filter((call) => call.function.name === "use_desktop")
     .at(-1)?.id;
   const replying = busy || agent.isRunning;
+  const hasStreamingAssistantText =
+    replying &&
+    messages.some(
+      (message, index) =>
+        index > latestUserIndex &&
+        message.role === "assistant" &&
+        typeof message.content === "string" &&
+        message.content.trim().length > 0,
+    );
   return (
     <View style={{ flex: 1 }}>
       <ScrollView
@@ -652,15 +628,18 @@ export function ChatScreen({
             </View>
           </View>
         ) : (
-          visible.map((message) => {
+          visible.map((message, visibleIndex) => {
             const user = message.role === "user";
+            const messageIndex = messages.indexOf(message);
+            const isStreamingReply =
+              !user &&
+              replying &&
+              messageIndex > latestUserIndex &&
+              visibleIndex === visible.length - 1;
             const text =
               typeof message.content === "string"
                 ? user
-                  ? displayJevUserMessage(
-                      message.content,
-                      messages.slice(0, messages.indexOf(message)),
-                    )
+                  ? displayJevUserMessage(message.content, messages.slice(0, messageIndex))
                   : message.content
                 : "";
             const toolCalls = "toolCalls" in message ? message.toolCalls || [] : [];
@@ -690,7 +669,7 @@ export function ChatScreen({
                         {t(text)}
                       </Text>
                     ) : (
-                      <AssistantResponse content={text} />
+                      <AssistantResponse content={text} streaming={isStreamingReply} />
                     )}
                   </View>
                 )}
@@ -799,7 +778,7 @@ export function ChatScreen({
           </>
         )}
         {(!richThreads || selection.id === mainId) && <BackgroundUpdates />}
-        {(busy || agent.isRunning) && (
+        {replying && !hasStreamingAssistantText && (
           <View
             accessibilityLabel={t("Agent is working")}
             style={[

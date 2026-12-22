@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { Message } from "@ag-ui/core";
+import type { Message } from "../../../../packages/domain/src/chat.ts";
 import type { Store } from "../db.ts";
 import { estimateTokens } from "../memory/tokens.ts";
 import { completeModelText } from "./tanstack-agent.ts";

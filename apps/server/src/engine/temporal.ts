@@ -1,4 +1,4 @@
-import type { Message, RunAgentInput } from "@ag-ui/core";
+import type { Message, RunAgentInput } from "../../../../packages/domain/src/chat.ts";
 
 const weekdayNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
 const embeddedEpochPattern = /^(?:user|choice)-(\d{13})-/;
@@ -12,7 +12,7 @@ export function isValidTimeZone(tz: string): boolean {
   }
 }
 
-/** Extract user's IANA timeZone from CopilotKit context entries, falling back cleanly. */
+/** Extract user's IANA timeZone from application context entries, falling back cleanly. */
 export function extractUserTimeZone(
   context: RunAgentInput["context"] | undefined,
   fallback = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",

@@ -1,4 +1,3 @@
-import { useThreads } from "@copilotkit/react-native/headless";
 import {
   Archive,
   CalendarDays,
@@ -9,8 +8,17 @@ import {
   RefreshCw,
   Settings2,
 } from "lucide-react-native";
-import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react";
+import {
+  createContext,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { ActivityIndicator, Pressable, Text, View } from "react-native";
+import type { ChatThreadSummary } from "../../../packages/domain/src/chat";
 import { t, useLanguage } from "./i18n";
 import { SpacesMenu } from "./spaces";
 import { Button, colors, ErrorNotice, Field, LinkRow, Sheet, s } from "./ui";
@@ -23,7 +31,9 @@ function newThreadId() {
   const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
+
 export type Selection = { id: string; existing: boolean };
+
 const ThreadContext = createContext<{
   enabled: boolean;
   selection: Selection;
@@ -36,6 +46,7 @@ const ThreadContext = createContext<{
   start: () => void;
   claimPrompt: (id: number) => boolean;
 } | null>(null);
+
 export function ThreadsProvider({ children }: { children: ReactNode }) {
   useLanguage();
   const { workspace, navigate, api } = useWorkspace();
@@ -47,6 +58,7 @@ export function ThreadsProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(enabled);
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
+
   useEffect(() => {
     if (!enabled) return;
     let active = true;
@@ -69,11 +81,13 @@ export function ThreadsProvider({ children }: { children: ReactNode }) {
       active = false;
     };
   }, [api, enabled, attempt]);
+
   function select(next: Selection) {
     setSelection(next);
     setVisited((items) => (items.some((item) => item.id === next.id) ? items : [...items, next]));
     navigate("chat");
   }
+
   return (
     <ThreadContext.Provider
       value={{
@@ -97,11 +111,13 @@ export function ThreadsProvider({ children }: { children: ReactNode }) {
     </ThreadContext.Provider>
   );
 }
+
 export function useFuseThread() {
   const context = useContext(ThreadContext);
   if (!context) throw new Error("Threads provider is unavailable");
   return context;
 }
+
 export function ThreadsSheet({ onClose }: { onClose: () => void }) {
   useLanguage();
   const {
@@ -115,25 +131,55 @@ export function ThreadsSheet({ onClose }: { onClose: () => void }) {
     select,
     start,
   } = useFuseThread();
-  const { workspace, open, navigate, refresh } = useWorkspace();
-  const threads = useThreads({ agentId: "default", enabled, includeArchived: true, limit: 20 });
+  const { workspace, api, open, navigate, refresh } = useWorkspace();
+  const [savedThreads, setSavedThreads] = useState<ChatThreadSummary[]>([]);
+  const [threadsLoading, setThreadsLoading] = useState(false);
+  const [threadsError, setThreadsError] = useState("");
+  const [mutating, setMutating] = useState(false);
   const [editing, setEditing] = useState<string>();
   const [name, setName] = useState("");
   const [error, setError] = useState("");
   const [archived, setArchived] = useState(false);
+
+  const loadThreads = useCallback(async () => {
+    if (!enabled) return;
+    setThreadsLoading(true);
+    setThreadsError("");
+    try {
+      const res = await api.request<{ threads: ChatThreadSummary[] }>(
+        "/api/threads?includeArchived=true&limit=50",
+      );
+      setSavedThreads(res.threads ?? []);
+    } catch (e) {
+      setThreadsError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setThreadsLoading(false);
+    }
+  }, [api, enabled]);
+
+  useEffect(() => {
+    void loadThreads();
+  }, [loadThreads]);
+
   async function mutate(action: () => Promise<void>) {
     setError("");
+    setMutating(true);
     try {
       await action();
       setEditing(undefined);
+      await loadThreads();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setMutating(false);
     }
   }
+
   function go(section: "calendar" | "files" | "apps" | "interviews" | "spaces") {
     onClose();
     navigate(section);
   }
+
   return (
     <Sheet
       title={t("OpenFuse")}
@@ -177,10 +223,10 @@ export function ThreadsSheet({ onClose }: { onClose: () => void }) {
                 {archived ? t("Show active") : t("Archived")}
               </Button>
             </View>
-            {threads.isLoading && <ActivityIndicator color={colors.blueDark} />}
-            <ErrorNotice error={error || threads.error?.message} />
-            {threads.error && (
-              <Button small onPress={threads.refetchThreads}>
+            {threadsLoading && <ActivityIndicator color={colors.blueDark} />}
+            <ErrorNotice error={error || threadsError} />
+            {!!threadsError && (
+              <Button small onPress={() => void loadThreads()}>
                 {t("Retry conversations")}
               </Button>
             )}
@@ -188,7 +234,7 @@ export function ThreadsSheet({ onClose }: { onClose: () => void }) {
               visited
                 .filter(
                   (item) =>
-                    item.id !== mainId && !threads.threads.some((saved) => saved.id === item.id),
+                    item.id !== mainId && !savedThreads.some((saved) => saved.id === item.id),
                 )
                 .map((item, index) => (
                   <LinkRow
@@ -202,7 +248,7 @@ export function ThreadsSheet({ onClose }: { onClose: () => void }) {
                     }}
                   />
                 ))}
-            {threads.threads
+            {savedThreads
               .filter((thread) => thread.id !== mainId && thread.archived === archived)
               .map((thread) => (
                 <View
@@ -237,10 +283,16 @@ export function ThreadsSheet({ onClose }: { onClose: () => void }) {
                   <View style={[s.row, { gap: 8 }]}>
                     <Button
                       small
-                      disabled={threads.isMutating || (editing === thread.id && !name.trim())}
+                      disabled={mutating || (editing === thread.id && !name.trim())}
                       onPress={() => {
                         if (editing === thread.id)
-                          void mutate(() => threads.renameThread(thread.id, name.trim()));
+                          void mutate(async () => {
+                            await api.request(
+                              `/api/threads/${encodeURIComponent(thread.id)}`,
+                              { name: name.trim() },
+                              "PATCH",
+                            );
+                          });
                         else {
                           setEditing(thread.id);
                           setName(thread.name || "");
@@ -252,13 +304,15 @@ export function ThreadsSheet({ onClose }: { onClose: () => void }) {
                     <Button
                       small
                       icon={Archive}
-                      disabled={threads.isMutating}
+                      disabled={mutating}
                       onPress={() =>
-                        void mutate(() =>
-                          thread.archived
-                            ? threads.unarchiveThread(thread.id)
-                            : threads.archiveThread(thread.id),
-                        )
+                        void mutate(async () => {
+                          await api.request(
+                            `/api/threads/${encodeURIComponent(thread.id)}`,
+                            { archived: !thread.archived },
+                            "PATCH",
+                          );
+                        })
                       }
                     >
                       {thread.archived ? t("Restore") : t("Archive")}
@@ -266,9 +320,9 @@ export function ThreadsSheet({ onClose }: { onClose: () => void }) {
                   </View>
                 </View>
               ))}
-            {!threads.isLoading &&
-              !threads.error &&
-              !threads.threads.some(
+            {!threadsLoading &&
+              !threadsError &&
+              !savedThreads.some(
                 (thread) => thread.id !== mainId && thread.archived === archived,
               ) && (
                 <Text style={s.muted}>
@@ -277,12 +331,6 @@ export function ThreadsSheet({ onClose }: { onClose: () => void }) {
                     : t("Keep a separate topic here. Your main chat is always available.")}
                 </Text>
               )}
-            <ErrorNotice error={threads.fetchMoreError?.message} />
-            {threads.hasMoreThreads && (
-              <Button small busy={threads.isFetchingMoreThreads} onPress={threads.fetchMoreThreads}>
-                {t("Load more conversations")}
-              </Button>
-            )}
             <Text style={s.small}>
               {t(
                 "Side chats keep their own conversation context. Your agent’s saved memory is shared.",

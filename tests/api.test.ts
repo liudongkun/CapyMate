@@ -4,7 +4,6 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
-import { EventType } from "@ag-ui/core";
 import { lastValueFrom, toArray } from "rxjs";
 import { createApp } from "../apps/server/src/app.ts";
 import { Auth } from "../apps/server/src/auth.ts";
@@ -13,6 +12,7 @@ import { createStore, type Store } from "../apps/server/src/db.ts";
 import { ConversationAgent } from "../apps/server/src/engine/conversation.ts";
 import type { AgentService } from "../apps/server/src/engine/service.ts";
 import { deterministicFileId, Files } from "../apps/server/src/files.ts";
+import { EventType } from "../packages/domain/src/chat.ts";
 import type { ActionProposal, Artifact, Workspace } from "../packages/domain/src/index.ts";
 import { createSamplePdf } from "../packages/integrations/src/pdf.ts";
 
@@ -34,7 +34,6 @@ before(async () => {
     publicUrl: "http://localhost:8787",
     dataDir: directory,
     agentBackend: "sample",
-    intelligenceApiKey: "test-project-key-never-sent",
     googleRedirectUri: "http://localhost:8787/api/google/callback",
     allowedOrigins: ["http://localhost:8081"],
   };
@@ -352,8 +351,8 @@ function sampleRun(threadId: string, runId: string, messageId: string, content: 
   });
 }
 
-test("sample agent streams actual AG-UI events without a model key", async () => {
-  const info = await app.request("/api/copilotkit/info", { headers: headers() });
+test("sample agent streams actual AG-UI-compatible events without a model key", async () => {
+  const info = await app.request("/api/chat/info", { headers: headers() });
   assert.equal(info.status, 200);
   const stream = JSON.stringify(
     await lastValueFrom(

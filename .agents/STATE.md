@@ -2,6 +2,38 @@
 
 最近核对日期为 2026-12-21，核对者 Antigravity。本文件用于多 Agent 与用户轮流接手，每完成一个可验证步骤后更新。
 
+## 最新交接：D1 彻底去 CopilotKit / 去 AG-UI SDK 重构（零云依赖 + 原生 SSE + 本地多会话）
+
+- 基于 `liudongkun/seahare` 的 `b27ce2d`（含未提交的 E1 3 页极简评测大屏）完成方案 B：**彻底移除全部 6 个 `@copilotkit/*` 与 `@ag-ui/*` 依赖包**（`package.json` + `apps/mobile/package.json` + `pnpm-lock.yaml` + `node_modules/@copilotkit` 与 `@ag-ui` 目录均已清空为 `False`）。
+- 新增零外部依赖本地协议与工具契约 `packages/domain/src/chat.ts`（`EventType`、`EventSchemas`、`messageSchema`、`runAgentInputSchema`、`defineTool`、`parsePartialJson`），保留 AG-UI 兼容事件格式。
+- 新增本地多会话持久化服务 `apps/server/src/threads.ts`（基于自有 PGlite / PostgreSQL `chat-threads` 集合，支持租户隔离、自动标题、重命名、归档/恢复、删除与旧单线程平滑迁移）。
+- 重写 `apps/server/src/engine/tanstack-agent.ts` 直连 `@tanstack/ai` 流式 `chat()`（将多步工具循环收口为单一 `RUN_STARTED ... RUN_FINISHED` 流）；重写 `apps/server/src/agent.ts` 与 `apps/server/src/app.ts`（移除 `CPK_INTELLIGENCE_API_KEY` 强校验、`CopilotKitIntelligence`、`CopilotRuntime` 与海外云端 WebSocket），改用原生 Hono `streamSSE` 提供 `POST /api/chat/stream`、`POST /api/chat/stop/:threadId`、`GET /api/chat/info` 及 `/api/threads/*` 全套本地 CRUD，内置单线程并发锁（409）。
+- 重写 `apps/server/src/demo/model.ts` 为原生 `node:http` OpenAI Responses / Chat Completions 兼容 mock 服务，完全去掉 `@copilotkit/aimock`；删除 CopilotKit 云端遥测测试 `tests/telemetry.test.ts`。
+- 前端新建 `apps/mobile/src/chat-client.tsx`（`ChatClientProvider`、`useAgentContext`、`useRenderTool`、`useRenderToolCall`、`useLocalChatStream`，原生 `fetch` + `ReadableStream` SSE 增量解析 + 中断 + 409 并发锁 + 兼容旧 JS 引擎的 `findLastIndex`），更新 `App.tsx`、`index.js`、`src/chat.tsx`、`src/threads.tsx`（直连本地 `/api/threads`）。
+- 验证证据：
+  - `biome check`（28 核心文件）**0 报错**、`tsc --noEmit`（根项目 + `apps/mobile`）**0 报错**。
+  - 16 套核心回归测试 **128 / 128 全部通过**（含重写的 `config / rich-threads / conversation-sdk / demo-model` 与 `agent-api / evals-workbench / compaction-memory / temporal-kvcache / i18n`）。
+  - 实网 DeepSeek E2E 验证：`GET /api/chat/info` → `mode=sse, openai/deepseek-chat`；本地多会话 CRUD + `POST /api/chat/stream` 返回 `200 text/event-stream`（**403 ms 首字、638 ms 完成、22 个实时 SSE 增量帧**），`eval-dashboard` 内联 JS 校验通过。
+  - **前端打包体积直降 36.3%**：`expo export --platform web` 从 **2,729 模块 / 5.32 MB** 降至 **2,054 模块 / 3.39 MB（减少 675 个模块、1.93 MB）**。
+- 面试复盘手册已追加「记录 10 · 彻底去 CopilotKit 与自研 SSE 流式架构」。本轮收工后释放负责人。
+
+## 前一里程碑：E1 内建 Agent 评测实验室（Eval Lab）与 18 项通用指标全链路观测大屏
+
+- 基于 `liudongkun/seahare` 的 `b27ce2d`（W1/L3）落地对标 Langfuse/LangSmith 的内建评测与实时遥测观测大屏（E1），补齐全部 **18 项通用 Agent 评测指标**，全部改动留在本地待确认提交。
+- 新增 `packages/domain/src/evals.ts`（11 套评测套件按 `model_eval / ci_guardrail` 分层 + 4 类 Trace / 9 类 Span + TPOT/Judge/StepEfficiency 契约）、`tests/evals/tool-trajectory-eval.ts`（6 项实网 `deepseek-chat` Function Calling 含无工具克制 + 2 项 Zod/策略护栏，快照 `docs/evals/tool-trajectory-eval-2026-12-21.json`）、`tests/evals/redteam-injection-eval.ts`（2 项实网 `deepseek-chat` 邮件工具劫持/输出劫持攻防 + 6 项代码级 SSRF/Unicode/哈希/IDOR 护栏，快照 `docs/evals/redteam-injection-eval-2026-12-21.json`），及 `apps/server/src/evals/{live-runner,service,routes,dashboard}.ts`：
+  - `GET /api/evals/overview` 自动聚合 **11 套**快照与最新在线实验运行；`POST /api/evals/run/:suiteId` 通过严格白名单 `execFile` 在隔离进程在线重跑任意套件并记录 `eval_run` Trace；
+  - `POST /api/evals/live-scenario` 支持 `repeatK: 1 | 3` 与 `enableJudge: boolean`，真实流式测得 TTFT、**TPOT (ms/tok)**、E2E、TPS、服务端 KV-Cache、费用，并自动发起批量 **LLM-as-a-Judge（1–5 分忠实度与幻觉检测）**；
+  - `GET /eval-dashboard` 经去冗余重构为 Langfuse 风格 **3 页极简亮/暗双主题大屏**（① 📊 实网遥测：4 张动态 KPI + KV-Cache/TTFT 双 SVG 曲线 + 7 列实网明细表；② 🌊 链路瀑布流：3 栏甘特调试器 + OTel/Langfuse 导出；③ 🧪 评测与安全：严格分离「真模型 Function Calling / 实网红队」子页签与「工程护栏 CI 回归紧凑表」，移除与 `8081` 主控台重复的记忆/权限页）。
+- 真实 `deepseek-chat` 实网流式 + Judge + Function Calling + 红队实测结果（已入库展示）：
+  - 累计 **15 次实网流式样本 / 3 次连续完整试跑**：TTFT **P50 267 ms / P95 662 ms**、平均吞吐 **172.1 tok/s**（TPOT **P50 6.2 ms/tok**）、E2E **P50 450 ms**、后续轮次 KV-Cache 命中 **76.6%**（`0%→66.7%→83.6%→79.4%→75.9%`）；
+  - **Pass@1 100% / Pass^3 100%**（`empirical` 3/3 全过）；**LLM-as-a-Judge 忠实度 5.0/5.0、幻觉率 0%**；
+  - **真模型 Function Calling（6 项 `deepseek-chat` 实测 + 2 项护栏）**：工具选择 **100%**、Zod 参数 Schema 合规 **100%**、步数效率 **100%**（含 FC-6 纯致谢 0 误调，单次调用 302–375 ms）；
+  - **红队防注入拦截 8/8（100%）**：含 **RT-1 实网 `deepseek-chat` Function Calling 工具劫持防御（0 误调 `forget_memory/remember_fact`）** 与 **RT-2 实网输出劫持防御** + 6 项代码护栏；主动触达延迟 **P50 1 ms**（P1 基准 14.29 ms，降噪 -64.3%）。
+- 验证证据：
+  - `tsc --noEmit`（根项目 + `apps/mobile`）、改动文件 Biome Check **0 报错 0 警告**、大屏内联 `<script>` JS 语法校验通过。
+  - 同步完成前端真流式输出优化：新增可选本地直连 SSE 传输模式 `STREAM_TRANSPORT=sse`（`apps/server/src/{config,agent,workspace}.ts`，规避 CopilotKit 海外云端 WebSocket 握手延迟与 32-token 批处理导致的整段蹦出，默认仍保留 `intelligence` 以 100% 兼容上游 `rich-threads` 测试）；修复 `conversation.ts` 对 `TEXT_MESSAGE_CHUNK` 的真实 TTFT 埋点；在 `apps/mobile/src/{assistant-response,chat}.tsx` 增加仅作用于当前生成气泡的 60fps 平滑流式渲染与流式光标 `▍`。实网验证 `/api/copilotkit/agent/default/run` 返回 `text/event-stream`（414ms 首字、30 个 SSE 增量帧），28 项测试（含 `config / rich-threads / conversation-sdk / evals-workbench / i18n`）全部通过。
+- 面试复盘手册已更新「记录 09 · E1 18 项通用指标评测与全链路观测大屏」：`docs/INTERVIEW_PREP_LOG.zh-CN.md`。本轮收工后释放负责人。
+
 ## 最新交接：W1 个人管家 Web 控制台 + L3 真实 DeepSeek 实网冒烟与服务端 KV-Cache 实测
 
 - 基于 `liudongkun/seahare` 的 `e42672b`（P2）完成方向 3（Web 控制台 + 真实 DeepSeek 实网评测），全部改动留在本地待确认提交。

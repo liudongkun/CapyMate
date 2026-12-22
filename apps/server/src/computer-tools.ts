@@ -1,5 +1,5 @@
-import { defineTool } from "@copilotkit/runtime/v2";
 import { z } from "zod";
+import { defineTool } from "../../../packages/domain/src/chat.ts";
 import {
   type ComputerService,
   computerCommandSchema,

@@ -1,4 +1,3 @@
-import { CopilotKitProvider } from "@copilotkit/react-native/headless";
 import { StatusBar } from "expo-status-bar";
 import {
   Bell,
@@ -35,6 +34,7 @@ import {
 import { AgentWorkspaceProvider, useAgentWorkspace } from "./src/agent-workspace";
 import { API_URL, createSession, FuseApi } from "./src/api";
 import { ChatScreen, WorkspaceTools } from "./src/chat";
+import { ChatClientProvider } from "./src/chat-client";
 import { ComputerEntry } from "./src/computer";
 import { ComputerDraftProvider } from "./src/computer-drafts";
 import { ControlConsoleScreen } from "./src/console";
@@ -114,12 +114,9 @@ export default function App() {
     <SafeAreaProvider>
       <StatusBar style="dark" />
       {token ? (
-        <CopilotKitProvider
-          runtimeUrl={`${API_URL}/api/copilotkit`}
-          headers={{ Authorization: `Bearer ${token}` }}
-        >
+        <ChatClientProvider apiUrl={API_URL} token={token}>
           <WorkspaceApp token={token} />
-        </CopilotKitProvider>
+        </ChatClientProvider>
       ) : (
         <SafeAreaView
           style={{
@@ -169,11 +166,34 @@ export default function App() {
     </SafeAreaProvider>
   );
 }
+const deepLinkSections = new Set<Section>([
+  "chat",
+  "activity",
+  "ideas",
+  "goals",
+  "apps",
+  "console",
+  "interviews",
+  "spaces",
+  "mail",
+  "calendar",
+  "browser",
+  "files",
+]);
+
+function initialSection(): Section {
+  if (Platform.OS === "web" && typeof window !== "undefined") {
+    const param = new URLSearchParams(window.location.search).get("section") as Section | null;
+    if (param && deepLinkSections.has(param)) return param;
+  }
+  return "chat";
+}
+
 function WorkspaceApp({ token }: { token: string }) {
   useLanguage();
   const api = useMemo(() => new FuseApi(token), [token]);
   const [workspace, setWorkspace] = useState<Workspace>();
-  const [section, setSection] = useState<Section>("chat");
+  const [section, setSection] = useState<Section>(initialSection);
   const [detail, setDetail] = useState<Detail>();
   const [toast, setToast] = useState("");
   const [error, setError] = useState("");

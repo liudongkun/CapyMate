@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import type { Message, RunAgentInput } from "@ag-ui/core";
+import type { Message, RunAgentInput } from "../packages/domain/src/chat.ts";
 import { lastValueFrom, toArray } from "rxjs";
 import { createApp } from "../apps/server/src/app.ts";
 import type { Config } from "../apps/server/src/config.ts";
@@ -27,7 +27,6 @@ function testConfig(dir: string, overrides: Partial<Config> = {}): Config {
     dataDir: dir,
     agentBackend: "model",
     model: "openai/fixture",
-    intelligenceApiKey: "test-project-key-never-sent",
     googleRedirectUri: "http://localhost:8787/api/google/callback",
     allowedOrigins: [],
     ...overrides,

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import type { Message } from "@ag-ui/core";
 import type { AgentTask } from "../../../../packages/domain/src/agent.ts";
+import type { Message } from "../../../../packages/domain/src/chat.ts";
 import {
   type AgentMemory,
   type CreateMemoryInput,

@@ -21,7 +21,6 @@ const config: Config = {
   publicUrl: "http://localhost:8787",
   dataDir: join(tmpdir(), "openfuse-proactive-eval"),
   agentBackend: "sample",
-  intelligenceApiKey: "eval-placeholder-never-sent",
   googleRedirectUri: "http://localhost:8787/api/google/callback",
   allowedOrigins: [],
 };

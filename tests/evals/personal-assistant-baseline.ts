@@ -19,7 +19,6 @@ const config: Config = {
   publicUrl: "http://localhost:8787",
   dataDir: join(tmpdir(), "openfuse-baseline-unused-files"),
   agentBackend: "sample",
-  intelligenceApiKey: "baseline-placeholder-never-sent",
   googleRedirectUri: "http://localhost:8787/api/google/callback",
   allowedOrigins: [],
 };

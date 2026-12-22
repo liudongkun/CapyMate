@@ -74,3 +74,17 @@
 ## D017 · 2026-12-21 · 集成四页签双语管家控制台并以真实 DeepSeek 服务端实证验证核心指标
 
 为使全部个人中台能力可在 Web/Mobile 端直观演示与操作，在 `apps/mobile` 新增 `console` 视图（`console.tsx`），以统一设计系统与 L1 中英双语体系串联记忆预算模拟器、Proactive 循环与飞书/企微/钉钉 Webhook 渠道管理、四级工具权限矩阵与外部对账、国产大模型与国内邮箱网关；同时在 `memory/extractor.ts` 补齐 `schedule.no_meeting_before_hour` 与 `communication.tone` 的 LLM Prompt 标准键契约，并通过 `tests/evals/live-deepseek-smoke.ts` 在冷启动首行 nonce 隔离条件下直连真实 `api.deepseek.com`（`deepseek-chat`）实测，验证了 LLM 多候选提取（3/3）、LLM 压缩（-91.6%）与服务端真实 `prompt_cache_hit_tokens`（Naive 0% vs C1 77.6%/75.2%）。
+
+## D018 · 2026-12-21 · 采用 3 页极简 Agent 观测台：真模型实测与工程护栏严格分层，兼容 OTel / Langfuse 导出
+
+对比 Langfuse（多容器过重）、Promptfoo（缺少嵌入式运行时 Trace）与 OTel+Phoenix（外置运维开销）后，采用「应用内建 3 页极简 Eval 大屏 + 真模型实测与工程护栏严格分层 + 标准 OTLP/Langfuse 导出契约」路线：
+- **去冗余原则**：首页「实网遥测」只保留 4 张正交动态 KPI（合并 TTFT/E2E、合并 TPS/TPOT、合并 KV-Cache/成本、合并 Judge/Pass^3）、2 张核心曲线与 7 列实网明细表；移除与 `8081` 主控台重复的记忆/权限页，收敛为 `实网遥测 / 链路瀑布流 / 评测与安全` 3 页结构。
+- **诚实分层原则**：将工具调用与红队安全升级为**真模型 `deepseek-chat` 实测**（6 项实网 Function Calling 含无工具克制 + 2 项实网间接注入工具/输出劫持），并在 API 与 UI 中显式区分 `model_eval`（真模型实测）与 `ci_guardrail`（确定性代码护栏回归），杜绝“把代码单测包装成模型准确率”。
+
+## D019 · 2026-12-21 · 彻底移除 `@copilotkit/*` 与 `@ag-ui/*` 依赖，实现 100% 自主可控的本地 SSE 与多会话架构
+
+在排查海外 CopilotKit Intelligence 云端 WebSocket 批处理中转导致本地流式回复整段弹出后，决定执行彻底解耦（方案 B）：
+- 删掉全部 6 个 `@copilotkit/*` 与 `@ag-ui/*` 包及必填的 `CPK_INTELLIGENCE_API_KEY`，消除云端中转与外发 SDK 遥测。
+- 保留 AG-UI 兼容的轻量化事件契约（自研 `packages/domain/src/chat.ts`），服务端直连 MIT 开源的 `@tanstack/ai` 流式引擎并经 Hono 原生 `streamSSE`（`POST /api/chat/stream`）直推前端，多步工具循环收口为单一 `RUN_STARTED ... RUN_FINISHED` 流。
+- 多会话（主会话 + 侧边会话、自动标题、重命名、归档、恢复）全部落入自有 PGlite / PostgreSQL（`apps/server/src/threads.ts`），前端自研 `chat-client.tsx`（`fetch` + `ReadableStream` SSE 增量解析 + 工具卡片注册表）。
+- `memory/`、`governance/`、`proactive/`、`localization/`、`interviews/`、`evals/` 等核心中台代码零业务逻辑改动，验证了核心 Agent 能力与聊天框架彻底解耦。

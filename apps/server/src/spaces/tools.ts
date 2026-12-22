@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import { defineTool } from "@copilotkit/runtime/v2";
 import { z } from "zod";
+import { defineTool } from "../../../../packages/domain/src/chat.ts";
 import { spaceInputSchema } from "../../../../packages/domain/src/spaces.ts";
 import type { SpacesService } from "./service.ts";
 
