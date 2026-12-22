@@ -1423,4 +1423,14 @@ export const zhCN: Record<string, string> = {
   "No matching wiki pages.": "没有找到匹配的页面。",
   "Ingest a source note above or try a different keyword.":
     "请先在上方投递并编译一条资料，或换个关键词再搜。",
+  "Sync external vault": "同步外部 Vault",
+  "Set WIKI_EXTERNAL_VAULT_DIR on the server to sync an external vault.":
+    "请先在服务器配置 WIKI_EXTERNAL_VAULT_DIR 再同步外部 Obsidian / llm-wiki 目录。",
+  "Synced vault: {0} new, {1} skipped, {2} pages.":
+    "已同步外部目录：新增 {0} 篇，跳过重复 {1} 篇，同步维基页 {2} 个。",
+  "Auto-create stub pages for unresolved [[links]]": "为未解析的 [[双链]] 自动创建待补全实体页",
+  "Related read: {0}": "已读关联页：{0}",
+  "Backlinks added: {0}": "新增双向反链：{0}",
+  "Stubs created: {0}": "自动补全实体页：{0}",
+  "Conflicts found: {0}": "检出冲突：{0}",
 };

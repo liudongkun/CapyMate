@@ -562,8 +562,9 @@ export class ConversationAgent {
           content: z.string().trim().min(1).max(50000),
           tags: z.array(z.string().trim().min(1).max(40)).max(12).optional(),
           sourceUrl: z.string().trim().max(2048).optional(),
+          createStubEntities: z.boolean().optional(),
         }),
-        execute: async ({ title, content, tags, sourceUrl }) => {
+        execute: async ({ title, content, tags, sourceUrl, createStubEntities }) => {
           if (!(await this.service.wiki.isEnabled(this.owner))) {
             return {
               enabled: false,
@@ -576,6 +577,7 @@ export class ConversationAgent {
             content,
             tags,
             sourceUrl,
+            createStubEntities,
             useModel: this.config.agentBackend === "model",
           });
         },

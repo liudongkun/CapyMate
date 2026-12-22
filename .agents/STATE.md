@@ -2,7 +2,15 @@
 
 最近核对日期为 2026-12-22，核对者 Antigravity。本文件用于多 Agent 与用户轮流接手，每完成一个可验证步骤后更新。
 
-## 最新交接：W2 可选 `LLM Wiki` 编译型个人知识库插件（兼容 Obsidian）
+## 最新交接：W3 `LLM Wiki` 多步编译、双向反链、stub 自愈与外部 `nvk/llm-wiki` Vault 同步
+
+- 基于 `0eb5059`（W2）吸收 `nvk/llm-wiki`（`llm-wiki.net`）核心优势并保留代码级硬安全约束：
+  - `ingest()` 升级为 **4 步编译管线**：① 检索并读取最多 3 篇相关旧页全文摘要（各限 2,500 chars）传入 LLM 编译；② 生成/更新主题与实体页并检测冲突（保留 `> [!warning] 冲突待确认`）；③ 自动在被引用旧页织入 `## 反向关联` 双向 `[[wikilink]]`；④ 可选 `createStubEntities` 为未解析双链创建轻量 stub 实体页并立即执行 `lint()` 记入 `wiki/log.md` 与 `compileStats`。
+  - 新增 `syncExternalVault(owner)` 与 `POST /api/wiki/sync-external`：仅允许读取服务端环境变量 `WIKI_EXTERNAL_VAULT_DIR` 白名单目录（`realpath` 防逃逸，拒绝任意请求路径），一键同步外部 Obsidian / `nvk/llm-wiki` 目录。
+  - 前端 `wiki-panel.tsx` 新增 `compileStats` 编译统计胶囊、`createStubEntities` 开关与 `同步外部 Vault` 按钮；`README.md` 同步更新 `LLM Wiki` 展示卡片。
+- 验证证据：`tsc --noEmit`（根项目 + `apps/mobile`）**0 报错**、`biome check`（7 文件）**0 报错**、`tests/wiki.test.ts`（4/4）+ `tests/governance.test.ts`（6/6）+ `apps/mobile/test/i18n.test.ts`（6/6）共 **16 / 16 全部通过**。
+
+## 前一里程碑：W2 可选 `LLM Wiki` 编译型个人知识库插件（兼容 Obsidian）
 
 - 基于 `CapyMate` 分支 `liudongkun/seahare`（`42255b8`）落地 Karpathy 风格 **3 层 Markdown 编译型知识库插件（默认关闭、按需启用）**：
   - `packages/domain/src/wiki.ts`：`WikiConfig`、`WikiIngestInput`、`WikiPageSummary/Detail`、`WikiSearchHit`、`WikiLintReport`、`WikiOverview` 领域契约。

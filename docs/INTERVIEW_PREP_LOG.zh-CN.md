@@ -757,3 +757,12 @@
 - **双模式编译与冲突保留**：支持 LLM 编译（`completeModelText`）与离线确定性降级；修改/冲突资料追加 `> [!warning] 冲突待确认`，不静默抹掉历史结论；`wiki_lint` 自动体检断链、孤儿页与未解决冲突。
 - **T3 权限治理 & KV-Cache 友好**：`wiki_search / wiki_read / wiki_lint` 注册为 `read_only`，`wiki_ingest` 注册为 `local_write`，返回值标记 `untrustedData: true`；`basePrompt` 保持 100% 静态。
 - **验证证据**：`tsc --noEmit`（根项目 + `apps/mobile`）**0 报错**、`biome check`（11 文件）**0 报错**，`tests/wiki.test.ts`（3/3）、`tests/governance.test.ts`（6/6）、`apps/mobile/test/i18n.test.ts`（6/6）共 **15 / 15 通过**。
+
+---
+
+## 记录 13 · 2026-12-22 · 对标 `nvk/llm-wiki` 升级多步编译、双向反链与外部 Vault 同步（W3）
+
+对比 `nvk/llm-wiki`（`llm-wiki.net`，寄生于编程 Agent 的 `SKILL.md` / `AGENTS.md` 软规则工作流）与 `CapyMate` W2（Web/API + T3 硬约束引擎）后，融合两者优势升级 W3：
+1. **4 步编译管线**：自动检索并读取最多 3 篇相关旧页传入 LLM 交叉融合 → 冲突保留不静默覆盖 → 自动在旧页织入 `## 反向关联` 双向双链 → 可选自动补全 `stub` 实体节点并立即 `lint()` 记入 `wiki/log.md` 统计。
+2. **外部 Vault 白名单同步**：通过 `WIKI_EXTERNAL_VAULT_DIR` 环境变量（严禁 HTTP 传任意路径，`realpath` 防逃逸）无缝导入外部 Obsidian / `nvk/llm-wiki` 文件夹。
+3. **验证结果**：`tsc --noEmit`（根+mobile）、Biome 与 `16 / 16` 测试（含双向反链、stub 自愈与外部 Vault 同步）全部通过。

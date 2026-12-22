@@ -41,5 +41,7 @@ export function wikiRoutes(wiki: WikiService) {
 
   routes.post("/lint", async (c) => c.json(await wiki.lint(c.get("owner"))));
 
+  routes.post("/sync-external", async (c) => c.json(await wiki.syncExternalVault(c.get("owner"))));
+
   return routes;
 }

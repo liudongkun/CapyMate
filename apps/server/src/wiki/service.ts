@@ -3,7 +3,9 @@ import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, realpath, writeFile } from "node:fs/promises";
 import { basename, join, relative, resolve, sep } from "node:path";
 import type {
+  WikiCompileStats,
   WikiConfig,
+  WikiExternalSyncResult,
   WikiIngestInput,
   WikiIngestResult,
   WikiLintReport,
@@ -209,6 +211,14 @@ function extractNumericClaims(text: string): string[] {
     hits.add(m[0].replace(/\s+/g, "").toLowerCase());
   }
   return [...hits].slice(0, 10);
+}
+
+function titleWords(title: string): string[] {
+  return title
+    .toLowerCase()
+    .split(/[\s,，。;；/|_-]+/)
+    .map((w) => w.trim())
+    .filter((w) => w.length >= 2);
 }
 
 const llmCompilePrompt = `You maintain a personal LLM Wiki following Karpathy's compilation pattern.
@@ -481,6 +491,7 @@ export class WikiService {
     rawRel: string,
     content: string,
     existingPages: WikiPageSummary[],
+    relatedExcerpts: Array<{ path: string; title: string; excerpt: string }>,
     inputTags: string[],
     useModel: boolean,
   ): Promise<{ pages: PlannedPage[]; method: "llm" | "deterministic" }> {
@@ -502,6 +513,7 @@ export class WikiService {
             title,
             tags: inputTags,
             existingIndex: indexSnippet || "(empty wiki)",
+            relatedPages: relatedExcerpts,
             sourceContent: content.slice(0, 12_000),
           }),
         );
@@ -661,17 +673,50 @@ export class WikiService {
     const rawDoc = `${rawFrontmatter}\n\n${input.content.trim()}\n`;
     await writeFile(join(root, "raw", rawFilename), rawDoc, "utf8");
 
+    // Step 1: Multi-step context retrieval — find & read up to 3 most relevant existing pages.
     const existingPages = await this.listPages(owner);
+    const probeTerms = [
+      ...new Set([
+        ...extractWikiLinks(input.content).map((l) => l.toLowerCase()),
+        ...(input.tags ?? []).map((t) => t.toLowerCase()),
+        ...titleWords(input.title),
+      ]),
+    ];
+    const rankedRelated = existingPages
+      .filter((p) => p.kind === "topic" || p.kind === "entity")
+      .map((p) => {
+        const hay = `${p.title} ${p.tags.join(" ")} ${p.summary}`.toLowerCase();
+        const score = probeTerms.reduce((acc, term) => (hay.includes(term) ? acc + 1 : acc), 0);
+        return { page: p, score };
+      })
+      .filter((item) => item.score > 0)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 3);
+    const relatedExcerpts: Array<{ path: string; title: string; excerpt: string }> = [];
+    for (const item of rankedRelated) {
+      const text = await readFile(join(root, ...item.page.path.split("/")), "utf8").catch(() => "");
+      if (text) {
+        relatedExcerpts.push({
+          path: item.page.path,
+          title: item.page.title,
+          excerpt: text.slice(0, 2500),
+        });
+      }
+    }
+
+    // Step 2: Cross-page synthesis using index + full excerpts of related existing pages.
     const compiled = await this.compilePages(
       input.title,
       rawRel,
       input.content,
       existingPages,
+      relatedExcerpts,
       input.tags ?? [],
       input.useModel ?? false,
     );
 
     const updatedPaths: string[] = [];
+    const conflictsFound = compiled.pages.reduce((sum, p) => sum + p.conflicts.length, 0);
     for (const page of compiled.pages) {
       const folder = page.kind === "entity" ? "entities" : "topics";
       const pageSlug = slugifyWikiName(page.title, folder);
@@ -707,6 +752,85 @@ export class WikiService {
       updatedPaths.push(relPath);
     }
 
+    // Step 3: Weave bidirectional backlinks on existing pages referenced by [[wikilinks]].
+    const postWritePages = await this.listPages(owner);
+    let backlinksAdded = 0;
+    for (const page of compiled.pages) {
+      const sourceRel = `wiki/${page.kind === "entity" ? "entities" : "topics"}/${slugifyWikiName(page.title, page.kind === "entity" ? "entities" : "topics")}.md`;
+      for (const target of page.links) {
+        const key = target.toLowerCase();
+        const slugKey = slugifyWikiName(target).toLowerCase();
+        const match = postWritePages.find(
+          (cand) =>
+            (cand.kind === "topic" || cand.kind === "entity") &&
+            cand.path !== sourceRel &&
+            (cand.title.toLowerCase() === key ||
+              basename(cand.path, ".md").toLowerCase() === key ||
+              basename(cand.path, ".md").toLowerCase() === slugKey),
+        );
+        if (!match) continue;
+        const alreadyLinked = match.links.some(
+          (l) =>
+            l.toLowerCase() === page.title.toLowerCase() ||
+            slugifyWikiName(l).toLowerCase() === slugifyWikiName(page.title).toLowerCase(),
+        );
+        if (alreadyLinked) continue;
+        const absMatch = join(root, ...match.path.split("/"));
+        const rawMatch = await readFile(absMatch, "utf8");
+        const parsed = parseFrontmatter(rawMatch);
+        const backlinkLine = `- [[${page.title}]]（由 \`${rawRel}\` 关联）`;
+        const nextBody = parsed.body.includes("## 反向关联")
+          ? `${parsed.body.trimEnd()}\n${backlinkLine}`
+          : `${parsed.body.trimEnd()}\n\n## 反向关联\n\n${backlinkLine}`;
+        const nextFm = formatFrontmatter({
+          title: match.title,
+          kind: match.kind,
+          summary: match.summary,
+          tags: match.tags,
+          sources: match.sources,
+          updatedAt: nowIso,
+        });
+        await writeFile(absMatch, `${nextFm}\n\n${nextBody}\n`, "utf8");
+        backlinksAdded++;
+      }
+    }
+
+    // Step 4: Optional stub entity self-heal so unresolved [[links]] become clean navigable pages.
+    let stubsCreated = 0;
+    if (input.createStubEntities) {
+      const currentPages = await this.listPages(owner);
+      const pendingTargets = new Set<string>();
+      for (const p of compiled.pages) {
+        for (const t of p.links) pendingTargets.add(t);
+      }
+      for (const target of [...pendingTargets].slice(0, 6)) {
+        const key = target.toLowerCase();
+        const slug = slugifyWikiName(target, "entities");
+        const exists = currentPages.some(
+          (cand) =>
+            cand.title.toLowerCase() === key ||
+            basename(cand.path, ".md").toLowerCase() === slug.toLowerCase(),
+        );
+        if (exists) continue;
+        const stubRel = `wiki/entities/${slug}.md`;
+        const citingLinks = compiled.pages
+          .filter((p) => p.links.includes(target))
+          .map((p) => `- [[${p.title}]]（\`${rawRel}\`）`);
+        const fm = formatFrontmatter({
+          title: target,
+          kind: "entity",
+          summary: `由 ${input.title} 自动创建的待补全实体页。`,
+          tags: ["stub"],
+          sources: [rawRel],
+          updatedAt: nowIso,
+        });
+        const body = `# ${target}\n\n> 待补全实体节点（stub）。\n\n## 反向关联\n\n${citingLinks.join("\n")}\n`;
+        await writeFile(join(root, ...stubRel.split("/")), `${fm}\n\n${body}`, "utf8");
+        updatedPaths.push(stubRel);
+        stubsCreated++;
+      }
+    }
+
     const rawRecord: WikiRawSource = {
       id: digest,
       filename: rawFilename,
@@ -720,9 +844,16 @@ export class WikiService {
     };
     await this.db.put(owner, sourcesCollection, rawRecord);
     await this.regenerateIndex(owner);
+    const lintReport = await this.lint(owner);
+    const compileStats: WikiCompileStats = {
+      relatedPagesRead: relatedExcerpts.length,
+      backlinksAdded,
+      stubsCreated,
+      conflictsFound,
+    };
     await this.appendLog(
       root,
-      `吸收 \`${rawRel}\`（${input.title}）→ 编译更新 ${updatedPaths.map((p) => `\`${p}\``).join(", ")}（${compiled.method}）`,
+      `吸收 \`${rawRel}\`（${input.title}）→ 更新 ${updatedPaths.length} 页（${compiled.method}，关联读页 ${relatedExcerpts.length}、双向反链 +${backlinksAdded}、补全 stub +${stubsCreated}、断链 ${lintReport.brokenLinks.length}、冲突 ${lintReport.conflicts.length}）`,
     );
 
     const allPages = await this.listPages(owner);
@@ -731,8 +862,86 @@ export class WikiService {
       method: compiled.method,
       rawSource: rawRecord,
       updatedPages: allPages.filter((p) => updatedPaths.includes(p.path)),
-      lint: await this.lint(owner),
+      compileStats,
+      lint: lintReport,
     };
+  }
+
+  /**
+   * Read-only sync from an admin-allowlisted external Obsidian / `nvk/llm-wiki` vault
+   * (`WIKI_EXTERNAL_VAULT_DIR`). Never accepts arbitrary filesystem paths from HTTP callers.
+   */
+  async syncExternalVault(owner: string): Promise<WikiExternalSyncResult> {
+    const configuredDir = process.env.WIKI_EXTERNAL_VAULT_DIR?.trim();
+    if (!configuredDir || !existsSync(configuredDir)) {
+      return { configured: false, importedCount: 0, skippedCount: 0, pagesSynced: 0 };
+    }
+    const realExtRoot = await realpath(configuredDir);
+    const ownerRoot = await this.ensureLayout(owner);
+    let importedCount = 0;
+    let skippedCount = 0;
+    let pagesSynced = 0;
+
+    const collectMd = async (dir: string, acc: string[]) => {
+      if (acc.length >= 100) return;
+      const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
+      for (const entry of entries) {
+        if (acc.length >= 100 || entry.name.startsWith(".")) continue;
+        const abs = join(dir, entry.name);
+        if (entry.isDirectory()) await collectMd(abs, acc);
+        else if (entry.isFile() && entry.name.endsWith(".md")) acc.push(abs);
+      }
+    };
+
+    const rawDir = join(realExtRoot, "raw");
+    const rawFiles: string[] = [];
+    if (existsSync(rawDir)) await collectMd(rawDir, rawFiles);
+    for (const file of rawFiles) {
+      const realFile = await realpath(file);
+      if (!realFile.startsWith(realExtRoot + sep)) continue;
+      const content = await readFile(realFile, "utf8");
+      if (!content.trim() || content.length > 200_000) {
+        skippedCount++;
+        continue;
+      }
+      const parsed = parseFrontmatter(content);
+      const title =
+        typeof parsed.meta.title === "string" && parsed.meta.title.trim()
+          ? parsed.meta.title.trim()
+          : basename(realFile, ".md");
+      const res = await this.ingest(owner, {
+        title,
+        content: parsed.body || content,
+        filename: basename(realFile),
+        sourceUrl: "external-vault",
+        useModel: false,
+      });
+      if (res.deduplicated) skippedCount++;
+      else importedCount++;
+    }
+
+    const extWikiDir = join(realExtRoot, "wiki");
+    const wikiFiles: string[] = [];
+    if (existsSync(extWikiDir)) await collectMd(extWikiDir, wikiFiles);
+    for (const file of wikiFiles) {
+      const realFile = await realpath(file);
+      if (!realFile.startsWith(realExtRoot + sep)) continue;
+      const relFromExt = relative(realExtRoot, realFile).replace(/\\/g, "/");
+      if (relFromExt === "wiki/index.md" || relFromExt === "wiki/log.md") continue;
+      const content = await readFile(realFile, "utf8");
+      if (!content.trim() || content.length > 200_000) continue;
+      const targetSub = relFromExt.startsWith("wiki/entities/") ? "entities" : "topics";
+      const safeTarget = join(ownerRoot, "wiki", targetSub, basename(realFile));
+      await writeFile(safeTarget, content, "utf8");
+      pagesSynced++;
+    }
+
+    await this.regenerateIndex(owner);
+    await this.appendLog(
+      ownerRoot,
+      `同步外部 Vault：新增原始资料 ${importedCount}、跳过重复 ${skippedCount}、直同步维基页 ${pagesSynced}`,
+    );
+    return { configured: true, importedCount, skippedCount, pagesSynced };
   }
 
   async lint(owner: string): Promise<WikiLintReport> {

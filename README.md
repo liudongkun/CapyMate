@@ -67,8 +67,8 @@ Push + 租约 Pull 双触发。统一邮件、面试、日程与 RSS 四源事�
 </td>
 <td width="33%" valign="top">
 
-**🧠 分层记忆与上下文工程**<br />
-`profile / episodic / task_state` 三层演进。KV-Cache 友好时间戳、96K 滚动压缩、工具输出卸载与 500 组 Fuzz 协议守卫。
+**🧠 分层记忆 + LLM Wiki 知识库**<br />
+`profile / episodic / task_state` 三层记忆 + 96K 原子压缩；可选兼容 Obsidian / `nvk/llm-wiki` 的三层编译型知识库（双向反链 + 冲突保留 + 体检）。
 
 </td>
 <td width="33%" valign="top">
@@ -128,6 +128,7 @@ Push + 租约 Pull 双触发。统一邮件、面试、日程与 RSS 四源事�
 | **推理性能** | TTFT P50 / TPOT P50 / TPS | **267 ms / 6.2 ms/tok / 172.1 tok/s** | 15 次实网流式样本 |
 | **稳定性与安全** | Pass^3 / Judge 忠实度 / 红队拦截 | **100% · 5.0/5 · 8/8** | 6 项真模型 FC **100%** + 2 项实网红队 |
 | **去框架瘦身** | Web 打包体积 / 回归测试 | **5.32 MB → 3.39 MB (-36.3%)** | 移除 6 个包 · **128 / 128** 通过 |
+| **LLM Wiki** | 可选编译型知识库（W2/W3） | **4 / 4 专项全过** | 双向反链 · stub 自愈 · `WIKI_EXTERNAL_VAULT_DIR` 同步 |
 
 <br />
 

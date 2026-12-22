@@ -181,3 +181,74 @@ test("LLM Wiki tools register in T3 governance and HTTP API routes work end-to-e
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test("multi-step wiki compile weaves bidirectional backlinks, creates stub entities, and syncs external vault", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "capymate-wiki-w3-"));
+  const extDir = await mkdtemp(join(tmpdir(), "capymate-ext-vault-"));
+  const db = await createStore();
+  const prevEnv = process.env.WIKI_EXTERNAL_VAULT_DIR;
+  try {
+    const wiki = new WikiService(db, testConfig(dir));
+    await wiki.setEnabled("alice", true);
+
+    // Seed Page A first.
+    const pageA = await wiki.ingest("alice", {
+      title: "Proactive Loop",
+      content: "双触发事件驱动循环，连接邮件和日程。",
+      tags: ["agent"],
+      useModel: false,
+    });
+    const pageAPath = pageA.updatedPages[0].path;
+
+    // Seed Page B referencing [[Proactive Loop]] AND an unresolved [[Feishu Webhook]].
+    const pageB = await wiki.ingest("alice", {
+      title: "Webhook 推送",
+      content: "结合 [[Proactive Loop]] 实现 [[Feishu Webhook]] HMAC 签名卡片通知。",
+      tags: ["agent", "webhook"],
+      useModel: false,
+      createStubEntities: true,
+    });
+    assert.ok((pageB.compileStats?.relatedPagesRead ?? 0) >= 1);
+    assert.ok((pageB.compileStats?.backlinksAdded ?? 0) >= 1);
+    assert.ok((pageB.compileStats?.stubsCreated ?? 0) >= 1);
+
+    // Verify bidirectional backlink was woven back into Page A.
+    const updatedA = await wiki.readPage("alice", pageAPath);
+    assert.ok(updatedA.content.includes("## 反向关联"));
+    assert.ok(updatedA.content.includes("[[Webhook 推送]]"));
+
+    // Auto-created stub entity resolved broken link [[Feishu Webhook]] cleanly.
+    assert.equal(
+      pageB.lint.brokenLinks.some((b) => b.target === "Feishu Webhook"),
+      false,
+    );
+
+    // External nvk/llm-wiki-style vault sync via env allowlist.
+    const { mkdir } = await import("node:fs/promises");
+    await mkdir(join(extDir, "raw"), { recursive: true });
+    await mkdir(join(extDir, "wiki", "topics"), { recursive: true });
+    await writeFile(
+      join(extDir, "raw", "research.md"),
+      "---\ntitle: Research Seed\n---\n\nImported from nvk/llm-wiki vault.\n",
+      "utf8",
+    );
+    await writeFile(
+      join(extDir, "wiki", "topics", "external-topic.md"),
+      "---\ntitle: External Topic\nkind: topic\n---\n\n# External Topic\n\nCompiled outside CapyMate.\n",
+      "utf8",
+    );
+    process.env.WIKI_EXTERNAL_VAULT_DIR = extDir;
+    const syncRes = await wiki.syncExternalVault("alice");
+    assert.equal(syncRes.configured, true);
+    assert.equal(syncRes.importedCount, 1);
+    assert.equal(syncRes.pagesSynced, 1);
+    const hits = await wiki.search("alice", "External Topic");
+    assert.ok(hits.some((h) => h.title === "External Topic"));
+  } finally {
+    if (prevEnv === undefined) delete process.env.WIKI_EXTERNAL_VAULT_DIR;
+    else process.env.WIKI_EXTERNAL_VAULT_DIR = prevEnv;
+    await db.close();
+    await rm(dir, { recursive: true, force: true });
+    await rm(extDir, { recursive: true, force: true });
+  }
+});

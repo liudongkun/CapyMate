@@ -2,6 +2,8 @@ import { BookOpen, FilePlus2, RefreshCw, Search, ShieldAlert } from "lucide-reac
 import { useCallback, useEffect, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import type {
+  WikiCompileStats,
+  WikiExternalSyncResult,
   WikiIngestResult,
   WikiLintReport,
   WikiOverview,
@@ -40,6 +42,8 @@ export function WikiPanel() {
   const [title, setTitle] = useState("");
   const [content, setContent] = useState("");
   const [tagsText, setTagsText] = useState("");
+  const [createStubs, setCreateStubs] = useState(true);
+  const [lastStats, setLastStats] = useState<WikiCompileStats | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [searchHits, setSearchHits] = useState<WikiSearchHit[] | null>(null);
   const [activePage, setActivePage] = useState<WikiPageDetail | null>(null);
@@ -113,6 +117,33 @@ export function WikiPanel() {
             <Chip tint={overview?.enabled ? colors.green : "#F1F2F3"}>
               {overview?.enabled ? t("Plugin enabled") : t("Plugin disabled")}
             </Chip>
+            <Button
+              small
+              busy={busy}
+              onPress={() =>
+                void runAction(async () => {
+                  const res = await api.request<WikiExternalSyncResult>(
+                    "/api/wiki/sync-external",
+                    {},
+                  );
+                  if (!res.configured) {
+                    notify(
+                      t("Set WIKI_EXTERNAL_VAULT_DIR on the server to sync an external vault."),
+                    );
+                  } else {
+                    notify(
+                      t("Synced vault: {0} new, {1} skipped, {2} pages.", {
+                        0: res.importedCount,
+                        1: res.skippedCount,
+                        2: res.pagesSynced,
+                      }),
+                    );
+                  }
+                })
+              }
+            >
+              {t("Sync external vault")}
+            </Button>
             <Button small icon={RefreshCw} busy={busy} onPress={() => void loadOverview()}>
               {t("Refresh")}
             </Button>
@@ -176,6 +207,11 @@ export function WikiPanel() {
           placeholder={t("Paste notes, interview prep, or paper takeaways here...")}
           multiline
         />
+        <CheckRow
+          label={t("Auto-create stub pages for unresolved [[links]]")}
+          checked={createStubs}
+          onPress={() => setCreateStubs(!createStubs)}
+        />
         <Button
           primary
           small
@@ -193,7 +229,9 @@ export function WikiPanel() {
                 content: content.trim(),
                 tags,
                 useModel: true,
+                createStubEntities: createStubs,
               });
+              setLastStats(res.compileStats ?? null);
               setTitle("");
               setContent("");
               setTagsText("");
@@ -205,6 +243,22 @@ export function WikiPanel() {
         >
           {t("Compile into Wiki")}
         </Button>
+        {lastStats && (
+          <View style={[s.row, { gap: 8, flexWrap: "wrap" }]}>
+            <Chip tint={colors.sky}>
+              {t("Related read: {0}", { 0: lastStats.relatedPagesRead })}
+            </Chip>
+            <Chip tint={colors.green}>
+              {t("Backlinks added: {0}", { 0: lastStats.backlinksAdded })}
+            </Chip>
+            <Chip tint={colors.lavender}>
+              {t("Stubs created: {0}", { 0: lastStats.stubsCreated })}
+            </Chip>
+            <Chip tint={lastStats.conflictsFound ? colors.orange : colors.green}>
+              {t("Conflicts found: {0}", { 0: lastStats.conflictsFound })}
+            </Chip>
+          </View>
+        )}
       </Card>
 
       <Card style={{ gap: 12 }}>

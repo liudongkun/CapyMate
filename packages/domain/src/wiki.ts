@@ -17,6 +17,7 @@ export const wikiIngestInputSchema = z.object({
   sourceUrl: z.string().trim().max(2048).optional(),
   tags: z.array(z.string().trim().min(1).max(40)).max(12).optional(),
   useModel: z.boolean().optional(),
+  createStubEntities: z.boolean().optional(),
 });
 export type WikiIngestInput = z.infer<typeof wikiIngestInputSchema>;
 
@@ -72,12 +73,27 @@ export interface WikiLintReport {
   conflicts: Array<{ path: string; line: string }>;
 }
 
+export interface WikiCompileStats {
+  relatedPagesRead: number;
+  backlinksAdded: number;
+  stubsCreated: number;
+  conflictsFound: number;
+}
+
 export interface WikiIngestResult {
   deduplicated: boolean;
   method: "llm" | "deterministic" | "cached";
   rawSource: WikiRawSource;
   updatedPages: WikiPageSummary[];
+  compileStats?: WikiCompileStats;
   lint: WikiLintReport;
+}
+
+export interface WikiExternalSyncResult {
+  configured: boolean;
+  importedCount: number;
+  skippedCount: number;
+  pagesSynced: number;
 }
 
 export interface WikiOverview {
