@@ -39,6 +39,47 @@ export function deterministicFileId(owner: string, operationKey: string): string
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
+const IMAGE_TYPES: Record<string, string> = {
+  "image/png": "png",
+  "image/jpeg": "jpg",
+  "image/webp": "webp",
+  "image/gif": "gif",
+};
+
+function detectImageType(bytes: Uint8Array): { mimeType: string; ext: string } | null {
+  if (
+    bytes.length >= 8 &&
+    bytes[0] === 0x89 &&
+    bytes[1] === 0x50 &&
+    bytes[2] === 0x4e &&
+    bytes[3] === 0x47
+  )
+    return { mimeType: "image/png", ext: "png" };
+  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff)
+    return { mimeType: "image/jpeg", ext: "jpg" };
+  if (
+    bytes.length >= 12 &&
+    bytes[0] === 0x52 &&
+    bytes[1] === 0x49 &&
+    bytes[2] === 0x46 &&
+    bytes[3] === 0x46 &&
+    bytes[8] === 0x57 &&
+    bytes[9] === 0x45 &&
+    bytes[10] === 0x42 &&
+    bytes[11] === 0x50
+  )
+    return { mimeType: "image/webp", ext: "webp" };
+  if (
+    bytes.length >= 6 &&
+    bytes[0] === 0x47 &&
+    bytes[1] === 0x49 &&
+    bytes[2] === 0x46 &&
+    bytes[3] === 0x38
+  )
+    return { mimeType: "image/gif", ext: "gif" };
+  return null;
+}
+
 export class Files {
   constructor(
     private readonly db: Store,
@@ -101,6 +142,33 @@ export class Files {
     const persisted = await this.db.insertIfAbsent(owner, "files", artifact);
     return this.signed(owner, persisted ?? (await this.get(owner, id)));
   }
+  async importImage(
+    owner: string,
+    name: string,
+    bytes: Uint8Array,
+    source: string,
+  ): Promise<Artifact> {
+    if (bytes.length > 8 * 1024 * 1024) throw new AppError("Images must be 8 MB or smaller", 413);
+    const detected = detectImageType(bytes);
+    if (!detected)
+      throw new AppError("Unsupported image format. Use PNG, JPEG, WebP, or GIF.", 422);
+    const id = randomUUID();
+    const directory = join(this.config.dataDir, "files");
+    await mkdir(directory, { recursive: true, mode: 0o700 });
+    await writeFile(this.pathFor(id, detected.ext), bytes, { mode: 0o600, flag: "wx" });
+    const artifact: Artifact = {
+      id,
+      name: sanitizeFileName(name),
+      mimeType: detected.mimeType,
+      size: bytes.length,
+      pageCount: 1,
+      url: "",
+      createdAt: new Date().toISOString(),
+      source,
+    };
+    await this.db.put(owner, "files", artifact);
+    return this.signed(owner, artifact);
+  }
   signed(owner: string, file: Artifact): Artifact {
     return { ...file, url: this.auth.sign(owner, `/api/files/${file.id}/content`) };
   }
@@ -113,16 +181,17 @@ export class Files {
     if (!file) throw new AppError("File not found", 404);
     return file;
   }
-  private pathFor(id: string): string {
+  private pathFor(id: string, ext = "pdf"): string {
     assertFileId(id);
     const directory = resolve(this.config.dataDir, "files");
-    const resolved = resolve(directory, `${id}.pdf`);
+    const resolved = resolve(directory, `${id}.${ext}`);
     if (!resolved.startsWith(`${directory}${sep}`)) throw new AppError("File not found", 404);
     return resolved;
   }
   async bytes(owner: string, id: string) {
-    await this.get(owner, id);
-    return readFile(this.pathFor(id));
+    const file = await this.get(owner, id);
+    const ext = IMAGE_TYPES[file.mimeType] ?? "pdf";
+    return readFile(this.pathFor(id, ext));
   }
   async fill(
     owner: string,

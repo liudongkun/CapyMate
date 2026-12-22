@@ -27,7 +27,8 @@ import {
 import { t, useLanguage } from "./i18n";
 import { BrowserScreen, FilesScreen } from "./screens";
 import { SpacesScreen } from "./spaces";
-import { Button, Card, colors, s } from "./ui";
+import { useTheme } from "./theme";
+import { Button, Card, s } from "./ui";
 import { useWorkspace } from "./workspace";
 
 export type LibraryCategory = "spaces" | "documents" | "images" | "videos" | "podcasts" | "system";
@@ -65,6 +66,7 @@ export function LibraryScreen({
   initialCategory?: LibraryCategory;
 }) {
   useLanguage();
+  const theme = useTheme();
   const { workspace, api, navigate, open } = useWorkspace();
   const [category, setCategory] = useState<LibraryCategory>(initialCategory);
   const [query, setQuery] = useState("");
@@ -103,16 +105,16 @@ export function LibraryScreen({
           flexDirection: "row",
           alignItems: "center",
           gap: 10,
-          backgroundColor: active ? "#F1F2F3" : pressed ? "#F6F7F8" : "transparent",
+          backgroundColor: active ? theme.active : pressed ? theme.hover : "transparent",
         })}
       >
-        <Icon size={16} strokeWidth={active ? 2 : 1.75} color={active ? colors.text : "#4B5459"} />
+        <Icon size={16} strokeWidth={active ? 2 : 1.75} color={active ? theme.text : theme.muted} />
         <Text
           numberOfLines={1}
           style={{
             fontSize: 13.5,
             fontWeight: active ? "600" : "500",
-            color: active ? colors.text : "#4B5459",
+            color: active ? theme.text : theme.muted,
           }}
         >
           {t(label)}
@@ -122,13 +124,13 @@ export function LibraryScreen({
   }
 
   return (
-    <View style={{ flex: 1, flexDirection: "row", backgroundColor: "#FFFFFF" }}>
+    <View style={{ flex: 1, flexDirection: "row", backgroundColor: theme.canvas }}>
       <View
         style={{
           width: 224,
-          backgroundColor: "#FFFFFF",
+          backgroundColor: theme.surface,
           borderRightWidth: 1,
-          borderRightColor: "#ECEEEF",
+          borderRightColor: theme.line,
           paddingHorizontal: 14,
           paddingTop: 14,
           paddingBottom: 14,
@@ -141,33 +143,33 @@ export function LibraryScreen({
               height: 36,
               borderRadius: 18,
               borderWidth: 1.5,
-              borderColor: focused ? "#4A9EF5" : "#E6E8EB",
+              borderColor: focused ? "#4A9EF5" : theme.inputBorder,
               paddingHorizontal: 12,
               flexDirection: "row",
               alignItems: "center",
               gap: 8,
-              backgroundColor: "#FFFFFF",
+              backgroundColor: theme.surface,
             }}
           >
-            <Search size={14} color={colors.muted} />
+            <Search size={14} color={theme.muted} />
             <TextInput
               value={query}
               onChangeText={setQuery}
               onFocus={() => setFocused(true)}
               onBlur={() => setFocused(false)}
               placeholder={t("Search")}
-              placeholderTextColor="#9AA2A8"
+              placeholderTextColor={theme.muted}
               style={{
                 flex: 1,
                 fontSize: 13.5,
-                color: colors.text,
+                color: theme.text,
                 paddingVertical: 0,
                 ...noFocusRing,
               }}
             />
             {!!query && (
               <Pressable accessibilityLabel={t("Clear search")} onPress={() => setQuery("")}>
-                <X size={13} color={colors.muted} />
+                <X size={13} color={theme.muted} />
               </Pressable>
             )}
           </View>
@@ -225,7 +227,7 @@ export function LibraryScreen({
             style={{
               fontSize: 28,
               fontWeight: "700",
-              color: colors.text,
+              color: theme.text,
               letterSpacing: -0.6,
             }}
           >
@@ -280,21 +282,21 @@ export function LibraryScreen({
             {!imageFiles.length && (
               <Card
                 style={{
-                  backgroundColor: "#F8F9FA",
+                  backgroundColor: theme.subtle,
                   borderRadius: 20,
                   padding: 28,
                   width: "100%",
                   maxWidth: 460,
                   gap: 8,
                   borderWidth: 1,
-                  borderColor: "#ECEEEF",
+                  borderColor: theme.line,
                 }}
               >
-                <ImageIcon size={24} color={colors.muted} />
-                <Text style={{ fontSize: 15, fontWeight: "600", color: colors.text }}>
+                <ImageIcon size={24} color={theme.muted} />
+                <Text style={{ fontSize: 15, fontWeight: "600", color: theme.text }}>
                   {q ? t("No matching images.") : t("No images yet")}
                 </Text>
-                <Text style={s.muted}>
+                <Text style={[s.muted, { color: theme.muted }]}>
                   {t("Images saved from conversations or uploads will appear here.")}
                 </Text>
               </Card>
@@ -305,20 +307,20 @@ export function LibraryScreen({
         {category === "videos" && (
           <Card
             style={{
-              backgroundColor: "#F8F9FA",
+              backgroundColor: theme.subtle,
               borderRadius: 20,
               padding: 28,
               maxWidth: 460,
               gap: 8,
               borderWidth: 1,
-              borderColor: "#ECEEEF",
+              borderColor: theme.line,
             }}
           >
-            <Clapperboard size={24} color={colors.muted} />
-            <Text style={{ fontSize: 15, fontWeight: "600", color: colors.text }}>
+            <Clapperboard size={24} color={theme.muted} />
+            <Text style={{ fontSize: 15, fontWeight: "600", color: theme.text }}>
               {t("Videos are coming later")}
             </Text>
-            <Text style={s.muted}>
+            <Text style={[s.muted, { color: theme.muted }]}>
               {t("Video generation and playback are reserved here as a placeholder.")}
             </Text>
           </Card>
@@ -327,20 +329,20 @@ export function LibraryScreen({
         {category === "podcasts" && (
           <Card
             style={{
-              backgroundColor: "#F8F9FA",
+              backgroundColor: theme.subtle,
               borderRadius: 20,
               padding: 28,
               maxWidth: 460,
               gap: 8,
               borderWidth: 1,
-              borderColor: "#ECEEEF",
+              borderColor: theme.line,
             }}
           >
-            <AudioLines size={24} color={colors.muted} />
-            <Text style={{ fontSize: 15, fontWeight: "600", color: colors.text }}>
+            <AudioLines size={24} color={theme.muted} />
+            <Text style={{ fontSize: 15, fontWeight: "600", color: theme.text }}>
               {t("Podcasts are coming later")}
             </Text>
-            <Text style={s.muted}>
+            <Text style={[s.muted, { color: theme.muted }]}>
               {t("Audio digests and podcast notes are reserved here as a placeholder.")}
             </Text>
           </Card>
@@ -354,7 +356,7 @@ export function LibraryScreen({
           <View style={{ gap: 22 }}>
             <BrowserScreen />
             <View style={{ gap: 10 }}>
-              <Text style={{ fontSize: 14, fontWeight: "600", color: colors.text }}>
+              <Text style={{ fontSize: 14, fontWeight: "600", color: theme.text }}>
                 {t("Workspace resources")}
               </Text>
               <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
@@ -387,10 +389,10 @@ export function LibraryScreen({
             onPress={() => {}}
             style={[s.sheet, { maxWidth: 420, padding: 24, gap: 12, backgroundColor: "#FFFFFF" }]}
           >
-            <Text style={{ fontSize: 17, fontWeight: "700", color: colors.text }}>
+            <Text style={{ fontSize: 17, fontWeight: "700", color: theme.text }}>
               {t("Create image")}
             </Text>
-            <Text style={s.muted}>
+            <Text style={[s.muted, { color: theme.muted }]}>
               {t(
                 "Image generation is not configured yet. Connect an image model later to enable it.",
               )}

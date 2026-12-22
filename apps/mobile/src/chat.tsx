@@ -1,4 +1,19 @@
-import { ArrowDown, ArrowUp, FileText, RotateCcw, Square, X } from "lucide-react-native";
+import * as DocumentPicker from "expo-document-picker";
+import {
+  ArrowDown,
+  ArrowUp,
+  ChevronRight,
+  Copy,
+  FileText,
+  ImagePlus,
+  Mic,
+  MicOff,
+  MoreHorizontal,
+  Reply,
+  RotateCcw,
+  Square,
+  X,
+} from "lucide-react-native";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   Keyboard,
@@ -12,6 +27,7 @@ import {
   View,
 } from "react-native";
 import { z } from "zod";
+import type { Artifact } from "../../../packages/domain/src";
 import { ArtifactCard } from "./agent-ui";
 import { useAgentWorkspace } from "./agent-workspace";
 import { AssistantResponse } from "./assistant-response";
@@ -34,10 +50,70 @@ import { confirmedJevSelection, displayJevUserMessage, latestJevPanelId } from "
 import { JevInteractionContext, JevToolCard } from "./jev-tool-card";
 import { MailToolCard } from "./mail-tool-card";
 import { SearchToolCard } from "./search-tool-card";
+import { useTheme } from "./theme";
 import { FileThreadCard, TaskThreadCard } from "./thread-artifacts";
 import { type Selection, useFuseThread } from "./threads";
 import { Button, Card, CheckRow, colors, ErrorNotice, s } from "./ui";
 import { useWorkspace } from "./workspace";
+
+function parseMessageTime(message: Message): number | null {
+  const iso = "createdAt" in message ? message.createdAt : undefined;
+  if (typeof iso === "string") {
+    const parsed = Date.parse(iso);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  const idMatch = /^(?:user|choice)-(\d{13})-/.exec(message.id);
+  if (idMatch) return Number(idMatch[1]);
+  return null;
+}
+
+function formatDividerTime(ts: number, prevTs: number | null): string {
+  const d = new Date(ts);
+  const hh = String(d.getHours()).padStart(2, "0");
+  const mm = String(d.getMinutes()).padStart(2, "0");
+  const sameDay = prevTs !== null && new Date(prevTs).toDateString() === d.toDateString();
+  if (sameDay) return `${hh}:${mm}`;
+  const month = d.getMonth() + 1;
+  const day = d.getDate();
+  return `${month}月${day}日 ${hh}:${mm}`;
+}
+
+function CompactToolPill({
+  label,
+  loading = false,
+  onPress,
+}: {
+  label: string;
+  loading?: boolean;
+  onPress: () => void;
+}) {
+  const theme = useTheme();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      onPress={onPress}
+      style={({ pressed }) => ({
+        alignSelf: "flex-start",
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 6,
+        paddingHorizontal: 12,
+        height: 30,
+        borderRadius: 15,
+        backgroundColor: pressed ? theme.hover : theme.subtle,
+        borderWidth: 1,
+        borderColor: theme.line,
+      })}
+    >
+      <Text
+        style={{ fontSize: 12.5, fontWeight: "500", color: loading ? theme.muted : theme.text }}
+      >
+        {label}
+      </Text>
+      {!loading && <ChevronRight size={13} color={theme.muted} />}
+    </Pressable>
+  );
+}
 
 const displayParameters = z.record(z.string(), z.unknown());
 // The composer pill shows focus with its border, so the browser's ring inside it is noise.
@@ -134,7 +210,9 @@ export function WorkspaceTools() {
     name: "read_interviews",
     description: "Display interview arrangements",
     parameters: displayParameters,
-    render: () => <Button onPress={() => navigate("interviews")}>{t("View interviews")}</Button>,
+    render: () => (
+      <CompactToolPill label={t("View interviews")} onPress={() => navigate("interviews")} />
+    ),
   });
   useRenderTool({
     name: "create_space",
@@ -164,7 +242,7 @@ export function WorkspaceTools() {
     name: "list_spaces",
     description: "Display saved spaces",
     parameters: displayParameters,
-    render: () => <Button onPress={() => navigate("spaces")}>{t("All spaces")}</Button>,
+    render: () => <CompactToolPill label={t("All spaces")} onPress={() => navigate("spaces")} />,
   });
   useRenderTool({
     name: "create_goal",
@@ -208,20 +286,13 @@ function SpaceToolCard({ result, loading }: { result: unknown; loading: boolean 
     .object({ id: z.string(), title: z.string() })
     .safeParse(wrapped.success ? wrapped.data.space : value);
   return (
-    <Card style={{ padding: 16, gap: 10 }}>
-      <Text style={s.heading}>
-        {loading ? t("Preparing space…") : parsed.success ? parsed.data.title : t("Spaces")}
-      </Text>
-      {!loading && (
-        <Button
-          onPress={() =>
-            parsed.success ? open({ type: "space", spaceId: parsed.data.id }) : navigate("spaces")
-          }
-        >
-          {t("Open space")}
-        </Button>
-      )}
-    </Card>
+    <CompactToolPill
+      loading={loading}
+      label={loading ? t("Preparing space…") : parsed.success ? parsed.data.title : t("Spaces")}
+      onPress={() =>
+        parsed.success ? open({ type: "space", spaceId: parsed.data.id }) : navigate("spaces")
+      }
+    />
   );
 }
 function ServerToolCard({
@@ -255,35 +326,26 @@ function ServerToolCard({
     ? data?.tasks.find((item) => item.id === parsed.data.id || item.id === parsed.data.taskId)
     : undefined;
   if (task) return <TaskThreadCard task={task} />;
+  const translatedName = t(name);
+  const label = loading
+    ? t("Saving {0}…", { "0": translatedName })
+    : parsed.success && parsed.data.error
+      ? `${translatedName} · ${parsed.data.error}`
+      : t("View {0}", { "0": translatedName });
   return (
-    <Card style={{ padding: 16, gap: 10 }}>
-      <Text style={s.heading}>
-        {loading ? t("Saving {0}…", { "0": name.toLowerCase() }) : t(name)}
-      </Text>
-      {parsed.success && parsed.data.error ? (
-        <ErrorNotice error={parsed.data.error} />
-      ) : (
-        <Text style={s.muted}>
-          {loading
-            ? t("Waiting for the server.")
-            : t("Open the workspace to see the saved result.")}
-        </Text>
-      )}
-      <Button
-        small
-        onPress={() =>
-          navigate(
-            name === "Goal" || name === "Tracking"
-              ? "goals"
-              : name === "Memory"
-                ? "apps"
-                : "activity",
-          )
-        }
-      >
-        {t("View {0}", { "0": name.toLowerCase() })}
-      </Button>
-    </Card>
+    <CompactToolPill
+      loading={loading}
+      label={label}
+      onPress={() =>
+        navigate(
+          name === "Goal" || name === "Tracking"
+            ? "goals"
+            : name === "Memory"
+              ? "console"
+              : "activity",
+        )
+      }
+    />
   );
 }
 export function ChatScreen({
@@ -296,7 +358,8 @@ export function ChatScreen({
   active?: boolean;
 }) {
   useLanguage();
-  const { api, workspace: w, refresh, navigate } = useWorkspace();
+  const theme = useTheme();
+  const { api, workspace: w, refresh, navigate, notify } = useWorkspace();
   const { data: agentWorkspace, refresh: refreshAgent } = useAgentWorkspace();
   const { enabled: richThreads, mainId, claimPrompt } = useFuseThread();
   const selection = thread || { id: "local", existing: false };
@@ -313,6 +376,12 @@ export function ChatScreen({
   const [loaded, setLoaded] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [picking, setPicking] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [listening, setListening] = useState(false);
+  const [hoveredMsgId, setHoveredMsgId] = useState<string | null>(null);
+  const [moreMsgId, setMoreMsgId] = useState<string | null>(null);
+  const recognitionRef = useRef<{ stop: () => void } | null>(null);
+  const composerRef = useRef<TextInput>(null);
   const [attachments, setAttachments] = useState<string[]>([]);
   const list = useRef<ScrollView>(null);
   const [queue] = useState(() => new ConversationQueue());
@@ -405,7 +474,13 @@ export function ChatScreen({
       runLock.current = true;
       setBusy(true);
       setError("");
-      if (message) agent.addMessage({ id: message.id, role: "user", content: message.text });
+      if (message)
+        agent.addMessage({
+          id: message.id,
+          role: "user",
+          content: message.text,
+          createdAt: new Date().toISOString(),
+        });
       let latestMessages: Message[] | undefined;
       try {
         latestMessages = await agent.runTurn();
@@ -648,80 +723,207 @@ export function ChatScreen({
                   : message.content
                 : "";
             const toolCalls = "toolCalls" in message ? message.toolCalls || [] : [];
+            const msgTs = parseMessageTime(message);
+            let prevTs: number | null = null;
+            for (let i = visibleIndex - 1; i >= 0; i--) {
+              const cand = parseMessageTime(visible[i]);
+              if (cand !== null) {
+                prevTs = cand;
+                break;
+              }
+            }
+            const showDivider =
+              msgTs !== null &&
+              (prevTs === null ||
+                msgTs - prevTs > 10 * 60 * 1000 ||
+                new Date(prevTs).toDateString() !== new Date(msgTs).toDateString());
+            const isHovered = hoveredMsgId === message.id || moreMsgId === message.id;
             return (
-              <View
-                key={message.id}
-                style={{
-                  alignSelf: user ? "flex-end" : "flex-start",
-                  maxWidth: user ? "85%" : "95%",
-                  width: toolCalls.length ? "95%" : undefined,
-                  gap: 8,
-                }}
-              >
-                {!!text && (
-                  <View
+              <View key={message.id} style={{ gap: 8 }}>
+                {showDivider && msgTs !== null && (
+                  <Text
                     style={{
-                      paddingHorizontal: 16,
-                      paddingVertical: 12,
-                      borderRadius: 20,
-                      borderBottomRightRadius: user ? 7 : 20,
-                      borderBottomLeftRadius: user ? 20 : 7,
-                      backgroundColor: user ? "#C3E4FF" : "#F1F1EF",
+                      alignSelf: "center",
+                      fontSize: 11.5,
+                      color: theme.muted,
+                      marginTop: visibleIndex === 0 ? 0 : 8,
+                      marginBottom: 2,
                     }}
                   >
-                    {user ? (
-                      <Text selectable style={[s.text, { fontSize: 15, lineHeight: 23 }]}>
-                        {t(text)}
-                      </Text>
-                    ) : (
-                      <AssistantResponse content={text} streaming={isStreamingReply} />
-                    )}
-                  </View>
+                    {formatDividerTime(msgTs, prevTs)}
+                  </Text>
                 )}
-                <JevInteractionContext.Provider
-                  value={{
-                    threadId,
-                    busy:
-                      busy ||
-                      agent.isRunning ||
-                      !loaded ||
-                      !isReady ||
-                      !!outbox.pending.length ||
-                      outbox.paused ||
-                      !!saveError,
-                    latestPanelId,
-                    latestUserText,
-                    send: sendChoice,
-                    retry: (text) => sendChoice(text, true),
-                    canRetry:
-                      loaded &&
-                      isReady &&
-                      !busy &&
-                      !agent.isRunning &&
-                      !outbox.running &&
-                      !outbox.pending.length &&
-                      !saveError,
-                    confirmedSelection: (panelId) => confirmedJevSelection(messages, panelId),
+                <Pressable
+                  onHoverIn={() => setHoveredMsgId(message.id)}
+                  onHoverOut={() => setHoveredMsgId((cur) => (cur === message.id ? null : cur))}
+                  style={{
+                    alignSelf: user ? "flex-end" : "flex-start",
+                    maxWidth: user ? "85%" : "96%",
+                    width: toolCalls.length ? "95%" : undefined,
+                    gap: 8,
                   }}
                 >
-                  <BrowserRunContext
-                    value={{
-                      running: busy || agent.isRunning,
-                      active:
-                        (busy || agent.isRunning) && messages.indexOf(message) > latestUserIndex,
+                  <View
+                    style={{
+                      flexDirection: user ? "row-reverse" : "row",
+                      alignItems: "center",
+                      gap: 8,
                     }}
                   >
-                    {toolCalls.map((toolCall) => {
-                      const toolMessage = messages.find(
-                        (candidate): candidate is ToolMessage =>
-                          candidate.role === "tool" && candidate.toolCallId === toolCall.id,
-                      );
-                      return (
-                        <View key={toolCall.id}>{renderToolCall({ toolCall, toolMessage })}</View>
-                      );
-                    })}
-                  </BrowserRunContext>
-                </JevInteractionContext.Provider>
+                    {!!text && (
+                      <View
+                        style={{
+                          paddingHorizontal: 16,
+                          paddingVertical: 12,
+                          borderRadius: 20,
+                          borderBottomRightRadius: user ? 7 : 20,
+                          borderBottomLeftRadius: user ? 20 : 7,
+                          backgroundColor: user ? theme.bubbleUser : theme.bubbleAssistant,
+                          flexShrink: 1,
+                        }}
+                      >
+                        {user ? (
+                          <Text
+                            selectable
+                            style={[
+                              s.text,
+                              { fontSize: 15, lineHeight: 23, color: theme.bubbleUserText },
+                            ]}
+                          >
+                            {t(text)}
+                          </Text>
+                        ) : (
+                          <AssistantResponse content={text} streaming={isStreamingReply} />
+                        )}
+                      </View>
+                    )}
+                    {!user && !!text && !isStreamingReply && Platform.OS === "web" && isHovered && (
+                      <View style={[s.row, { gap: 2, flexShrink: 0 }]}>
+                        <Pressable
+                          accessibilityLabel={t("Copy message")}
+                          onPress={() => {
+                            void navigator.clipboard?.writeText(text);
+                            notify(t("Copied."));
+                          }}
+                          style={({ pressed }) => ({
+                            width: 26,
+                            height: 26,
+                            borderRadius: 13,
+                            alignItems: "center",
+                            justifyContent: "center",
+                            backgroundColor: pressed ? theme.active : theme.hover,
+                          })}
+                        >
+                          <Copy size={13} color={theme.muted} />
+                        </Pressable>
+                        <Pressable
+                          accessibilityLabel={t("Reply to message")}
+                          onPress={() => {
+                            const snippet = text.replace(/\s+/g, " ").trim().slice(0, 60);
+                            setDraft((cur) => `> ${snippet}\n${cur}`);
+                            composerRef.current?.focus();
+                          }}
+                          style={({ pressed }) => ({
+                            width: 26,
+                            height: 26,
+                            borderRadius: 13,
+                            alignItems: "center",
+                            justifyContent: "center",
+                            backgroundColor: pressed ? theme.active : theme.hover,
+                          })}
+                        >
+                          <Reply size={13} color={theme.muted} />
+                        </Pressable>
+                        <Pressable
+                          accessibilityLabel={t("More actions")}
+                          onPress={() =>
+                            setMoreMsgId((cur) => (cur === message.id ? null : message.id))
+                          }
+                          style={({ pressed }) => ({
+                            width: 26,
+                            height: 26,
+                            borderRadius: 13,
+                            alignItems: "center",
+                            justifyContent: "center",
+                            backgroundColor:
+                              moreMsgId === message.id || pressed ? theme.active : theme.hover,
+                          })}
+                        >
+                          <MoreHorizontal size={13} color={theme.muted} />
+                        </Pressable>
+                      </View>
+                    )}
+                  </View>
+                  {moreMsgId === message.id && (
+                    <View
+                      style={{
+                        alignSelf: "flex-start",
+                        backgroundColor: theme.surface,
+                        borderRadius: 10,
+                        borderWidth: 1,
+                        borderColor: theme.line,
+                        padding: 4,
+                      }}
+                    >
+                      <Pressable
+                        onPress={() => {
+                          void navigator.clipboard?.writeText(text);
+                          setMoreMsgId(null);
+                          notify(t("Copied."));
+                        }}
+                        style={{ paddingHorizontal: 10, paddingVertical: 5, borderRadius: 7 }}
+                      >
+                        <Text style={{ fontSize: 12, color: theme.text }}>
+                          {t("Copy plain text")}
+                        </Text>
+                      </Pressable>
+                    </View>
+                  )}
+                  <JevInteractionContext.Provider
+                    value={{
+                      threadId,
+                      busy:
+                        busy ||
+                        agent.isRunning ||
+                        !loaded ||
+                        !isReady ||
+                        !!outbox.pending.length ||
+                        outbox.paused ||
+                        !!saveError,
+                      latestPanelId,
+                      latestUserText,
+                      send: sendChoice,
+                      retry: (text) => sendChoice(text, true),
+                      canRetry:
+                        loaded &&
+                        isReady &&
+                        !busy &&
+                        !agent.isRunning &&
+                        !outbox.running &&
+                        !outbox.pending.length &&
+                        !saveError,
+                      confirmedSelection: (panelId) => confirmedJevSelection(messages, panelId),
+                    }}
+                  >
+                    <BrowserRunContext
+                      value={{
+                        running: busy || agent.isRunning,
+                        active:
+                          (busy || agent.isRunning) && messages.indexOf(message) > latestUserIndex,
+                      }}
+                    >
+                      {toolCalls.map((toolCall) => {
+                        const toolMessage = messages.find(
+                          (candidate): candidate is ToolMessage =>
+                            candidate.role === "tool" && candidate.toolCallId === toolCall.id,
+                        );
+                        return (
+                          <View key={toolCall.id}>{renderToolCall({ toolCall, toolMessage })}</View>
+                        );
+                      })}
+                    </BrowserRunContext>
+                  </JevInteractionContext.Provider>
+                </Pressable>
               </View>
             );
           })
@@ -926,9 +1128,83 @@ export function ChatScreen({
           </View>
         )}
         {picking && (
-          <Card style={{ marginBottom: 12, padding: 15 }}>
-            <Text style={s.heading}>{t("Add a document")}</Text>
-            <ScrollView style={{ maxHeight: 230 }} keyboardShouldPersistTaps="handled">
+          <Card
+            style={{
+              marginBottom: 12,
+              padding: 15,
+              backgroundColor: theme.surface,
+              borderWidth: 1,
+              borderColor: theme.line,
+              gap: 10,
+            }}
+          >
+            <View style={[s.row, { gap: 8, flexWrap: "wrap" }]}>
+              <Button
+                small
+                icon={ImagePlus}
+                busy={uploading}
+                onPress={() => {
+                  void (async () => {
+                    setUploading(true);
+                    try {
+                      const picked = await DocumentPicker.getDocumentAsync({
+                        type: ["image/png", "image/jpeg", "image/webp", "image/gif"],
+                        copyToCacheDirectory: true,
+                      });
+                      if (picked.canceled || !picked.assets[0]) return;
+                      const asset = picked.assets[0];
+                      if (Platform.OS === "web" && asset.file) {
+                        const form = new FormData();
+                        form.append("file", asset.file, asset.name);
+                        const saved = await api.request<Artifact>("/api/files", form);
+                        await refresh();
+                        setAttachments((ids) => [...ids, saved.id]);
+                        notify(t("Image uploaded to Library."));
+                      }
+                    } catch (e) {
+                      setError(e instanceof Error ? e.message : String(e));
+                    } finally {
+                      setUploading(false);
+                    }
+                  })();
+                }}
+              >
+                {t("Upload image")}
+              </Button>
+              <Button
+                small
+                icon={FileText}
+                busy={uploading}
+                onPress={() => {
+                  void (async () => {
+                    setUploading(true);
+                    try {
+                      const picked = await DocumentPicker.getDocumentAsync({
+                        type: "application/pdf",
+                        copyToCacheDirectory: true,
+                      });
+                      if (picked.canceled || !picked.assets[0]) return;
+                      const asset = picked.assets[0];
+                      if (Platform.OS === "web" && asset.file) {
+                        const form = new FormData();
+                        form.append("file", asset.file, asset.name);
+                        const saved = await api.request<Artifact>("/api/files", form);
+                        await refresh();
+                        setAttachments((ids) => [...ids, saved.id]);
+                        notify(t("PDF uploaded to Library."));
+                      }
+                    } catch (e) {
+                      setError(e instanceof Error ? e.message : String(e));
+                    } finally {
+                      setUploading(false);
+                    }
+                  })();
+                }}
+              >
+                {t("Import PDF")}
+              </Button>
+            </View>
+            <ScrollView style={{ maxHeight: 190 }} keyboardShouldPersistTaps="handled">
               {w.files.length ? (
                 w.files.map((f) => (
                   <CheckRow
@@ -945,15 +1221,15 @@ export function ChatScreen({
                   />
                 ))
               ) : (
-                <Text style={s.muted}>
-                  {t("Import a PDF in Files to use it in a conversation.")}
+                <Text style={[s.muted, { color: theme.muted }]}>
+                  {t("Upload a PDF or image above to attach it here.")}
                 </Text>
               )}
             </ScrollView>
             <Button
               small
               onPress={() => setPicking(false)}
-              style={{ alignSelf: "flex-end", marginTop: 8 }}
+              style={{ alignSelf: "flex-end", marginTop: 2 }}
             >
               {t("Done")}
             </Button>
@@ -961,14 +1237,14 @@ export function ChatScreen({
         )}
         <View
           style={{
-            backgroundColor: "#FFF",
+            backgroundColor: theme.inputBg,
             borderRadius: 28,
             borderWidth: 1,
-            borderColor: focused ? "#C7E4F9" : "#E8EAEB",
+            borderColor: focused ? theme.inputFocusBorder : theme.inputBorder,
             paddingHorizontal: 8,
             paddingVertical: 5,
             shadowColor: "#18384B",
-            shadowOpacity: focused ? 0.1 : 0.05,
+            shadowOpacity: focused ? 0.1 : theme.isDark ? 0.25 : 0.05,
             shadowRadius: 18,
             shadowOffset: { width: 0, height: 4 },
             elevation: 3,
@@ -1023,11 +1299,12 @@ export function ChatScreen({
                 backgroundColor: picking || pressed ? colors.sky : "transparent",
               })}
             >
-              <Text style={{ color: colors.text, fontSize: 29, fontWeight: "300", lineHeight: 32 }}>
+              <Text style={{ color: theme.text, fontSize: 29, fontWeight: "300", lineHeight: 32 }}>
                 {t("+")}
               </Text>
             </Pressable>
             <TextInput
+              ref={composerRef}
               accessibilityLabel={t("Message CapyMate")}
               value={draft}
               onChangeText={setDraft}
@@ -1043,17 +1320,17 @@ export function ChatScreen({
                       : t("Loading conversation…")
                     : t("Message…")
               }
-              placeholderTextColor="#949B9F"
+              placeholderTextColor={theme.muted}
               selectionColor={colors.blueDark}
               onFocus={() => setFocused(true)}
               onBlur={() => setFocused(false)}
               style={{
                 flex: 1,
-                color: colors.text,
+                color: theme.text,
                 height: inputHeight,
                 minHeight: 44,
                 maxHeight: 140,
-                fontSize: 17,
+                fontSize: 16,
                 lineHeight: 24,
                 paddingHorizontal: 2,
                 paddingTop: 10,
@@ -1076,31 +1353,104 @@ export function ChatScreen({
                   : undefined
               }
             />
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={replying ? t("Stop reply") : t("Send message")}
-              disabled={!replying && (!draft.trim() || !loaded || !isReady)}
-              onPress={replying ? () => void stop() : send}
-              style={({ pressed }) => ({
-                width: 44,
-                height: 44,
-                borderRadius: 24,
-                backgroundColor: replying || draft.trim() ? colors.blue : "#F3F5F6",
-                alignItems: "center",
-                justifyContent: "center",
-                transform: [{ scale: pressed ? 0.94 : 1 }],
-              })}
-            >
-              {replying ? (
-                <Square size={18} fill={colors.text} strokeWidth={0} />
-              ) : (
-                <ArrowUp
-                  size={25}
-                  strokeWidth={1.8}
-                  color={draft.trim() ? colors.text : "#9CB5C5"}
-                />
-              )}
-            </Pressable>
+            {!replying && !draft.trim() && Platform.OS === "web" ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={listening ? t("Stop dictation") : t("Voice input")}
+                onPress={() => {
+                  if (listening) {
+                    recognitionRef.current?.stop();
+                    setListening(false);
+                    return;
+                  }
+                  const win = window as unknown as {
+                    SpeechRecognition?: new () => {
+                      lang: string;
+                      interimResults: boolean;
+                      continuous: boolean;
+                      onresult:
+                        | ((event: { results: ArrayLike<{ 0: { transcript: string } }> }) => void)
+                        | null;
+                      onerror: (() => void) | null;
+                      onend: (() => void) | null;
+                      start: () => void;
+                      stop: () => void;
+                    };
+                    webkitSpeechRecognition?: new () => {
+                      lang: string;
+                      interimResults: boolean;
+                      continuous: boolean;
+                      onresult:
+                        | ((event: { results: ArrayLike<{ 0: { transcript: string } }> }) => void)
+                        | null;
+                      onerror: (() => void) | null;
+                      onend: (() => void) | null;
+                      start: () => void;
+                      stop: () => void;
+                    };
+                  };
+                  const Ctor = win.SpeechRecognition || win.webkitSpeechRecognition;
+                  if (!Ctor) {
+                    notify(t("Voice input requires Chrome or Edge."));
+                    return;
+                  }
+                  const rec = new Ctor();
+                  rec.lang = "zh-CN";
+                  rec.interimResults = false;
+                  rec.continuous = false;
+                  rec.onresult = (event) => {
+                    const last = event.results[event.results.length - 1];
+                    const spoken = last?.[0]?.transcript?.trim();
+                    if (spoken) setDraft((cur) => (cur ? `${cur} ${spoken}` : spoken));
+                  };
+                  rec.onerror = () => setListening(false);
+                  rec.onend = () => setListening(false);
+                  recognitionRef.current = rec;
+                  setListening(true);
+                  rec.start();
+                }}
+                style={({ pressed }) => ({
+                  width: 44,
+                  height: 44,
+                  borderRadius: 24,
+                  backgroundColor: listening ? "#FEE2E2" : pressed ? theme.hover : "transparent",
+                  alignItems: "center",
+                  justifyContent: "center",
+                })}
+              >
+                {listening ? (
+                  <MicOff size={19} color="#DC2626" />
+                ) : (
+                  <Mic size={19} strokeWidth={1.9} color={theme.muted} />
+                )}
+              </Pressable>
+            ) : (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={replying ? t("Stop reply") : t("Send message")}
+                disabled={!replying && (!draft.trim() || !loaded || !isReady)}
+                onPress={replying ? () => void stop() : send}
+                style={({ pressed }) => ({
+                  width: 44,
+                  height: 44,
+                  borderRadius: 24,
+                  backgroundColor: replying || draft.trim() ? theme.bubbleUser : theme.subtle,
+                  alignItems: "center",
+                  justifyContent: "center",
+                  transform: [{ scale: pressed ? 0.94 : 1 }],
+                })}
+              >
+                {replying ? (
+                  <Square size={18} fill={theme.text} strokeWidth={0} />
+                ) : (
+                  <ArrowUp
+                    size={24}
+                    strokeWidth={1.85}
+                    color={draft.trim() ? theme.bubbleUserText : theme.muted}
+                  />
+                )}
+              </Pressable>
+            )}
           </View>
         </View>
       </KeyboardAvoidingView>

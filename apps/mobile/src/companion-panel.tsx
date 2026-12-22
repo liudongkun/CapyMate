@@ -23,6 +23,7 @@ import {
 } from "react-native";
 import { useAgentWorkspace } from "./agent-workspace";
 import { getLocale, t, useLanguage } from "./i18n";
+import { useTheme } from "./theme";
 import { Button, Card, colors, ErrorNotice, Mascot, s } from "./ui";
 import { useWorkspace } from "./workspace";
 
@@ -75,8 +76,14 @@ function gradientStyle(kind: "soul" | "memory"): ViewStyle {
       backgroundColor: kind === "soul" ? "#C21E4A" : "#254EDB",
       backgroundImage:
         kind === "soul"
-          ? "radial-gradient(circle at 22% 18%, #F43F5E 0%, #BE123C 58%, #881337 100%)"
-          : "radial-gradient(circle at 78% 18%, #4F46E5 0%, #2563EB 52%, #1E3A8A 100%)",
+          ? "radial-gradient(circle at 20% 16%, #FB7185 0%, #E11D48 36%, #9F1239 74%, #6D0C2A 100%)"
+          : "radial-gradient(circle at 80% 16%, #818CF8 0%, #4F46E5 34%, #2563EB 68%, #1E3A8A 100%)",
+      borderWidth: 1,
+      borderColor: "rgba(255,255,255,0.22)",
+      boxShadow:
+        kind === "soul"
+          ? "0 10px 24px -10px rgba(190,18,60,0.52), inset 0 1px 0 rgba(255,255,255,0.34)"
+          : "0 10px 24px -10px rgba(37,99,235,0.52), inset 0 1px 0 rgba(255,255,255,0.34)",
     } as ViewStyle;
   }
   return {
@@ -206,6 +213,7 @@ export function CompanionPanel({
   refreshToken?: number;
 }) {
   useLanguage();
+  const theme = useTheme();
   const { api, workspace, navigate, open } = useWorkspace();
   const { data } = useAgentWorkspace();
   const [tab, setTab] = useState<InspectorTab>("identity");
@@ -279,8 +287,8 @@ export function CompanionPanel({
       style={{
         width: 308,
         borderLeftWidth: 1,
-        borderLeftColor: "#ECEEEF",
-        backgroundColor: "#FFFFFF",
+        borderLeftColor: theme.line,
+        backgroundColor: theme.surface,
         paddingHorizontal: 18,
         paddingTop: 14,
         paddingBottom: 18,
@@ -329,7 +337,7 @@ export function CompanionPanel({
             <Pencil size={11} color={colors.text} />
           </Pressable>
         </View>
-        <Text style={{ fontSize: 19, fontWeight: "700", color: colors.text, letterSpacing: -0.4 }}>
+        <Text style={{ fontSize: 19, fontWeight: "700", color: theme.text, letterSpacing: -0.4 }}>
           {t(agentName)}
         </Text>
         <View style={[s.row, { gap: 6 }]}>
@@ -341,7 +349,7 @@ export function CompanionPanel({
               backgroundColor: workspace.mode === "live" ? "#22C55E" : "#3B82F6",
             }}
           />
-          <Text style={{ fontSize: 12, color: colors.muted }}>
+          <Text style={{ fontSize: 12, color: theme.muted }}>
             {workspace.mode === "live" ? t("Connected") : t("Sample mode")}
           </Text>
         </View>
@@ -350,7 +358,7 @@ export function CompanionPanel({
       <View
         style={{
           flexDirection: "row",
-          backgroundColor: "#F3F4F6",
+          backgroundColor: theme.subtle,
           borderRadius: 16,
           padding: 4,
           gap: 2,
@@ -371,14 +379,14 @@ export function CompanionPanel({
                 borderRadius: 12,
                 alignItems: "center",
                 justifyContent: "center",
-                backgroundColor: active ? "#FFFFFF" : "transparent",
+                backgroundColor: active ? theme.surface : "transparent",
                 shadowColor: active ? "#11191C" : "transparent",
                 shadowOffset: { width: 0, height: 1 },
                 shadowOpacity: active ? 0.08 : 0,
                 shadowRadius: 4,
               }}
             >
-              <item.icon size={15} strokeWidth={1.9} color={active ? colors.text : colors.muted} />
+              <item.icon size={15} strokeWidth={1.9} color={active ? theme.text : theme.muted} />
             </Pressable>
           );
         })}
@@ -530,7 +538,7 @@ export function CompanionPanel({
         {tab === "identity" && (
           <View style={{ gap: 14 }}>
             <View style={{ gap: 8 }}>
-              <Text style={{ fontSize: 13.5, fontWeight: "600", color: colors.text }}>
+              <Text style={{ fontSize: 13.5, fontWeight: "600", color: theme.text }}>
                 {t(agentName)}
               </Text>
               <Pressable
@@ -539,7 +547,7 @@ export function CompanionPanel({
                 style={({ pressed }) => ({
                   height: 36,
                   borderRadius: 18,
-                  backgroundColor: "#F3F4F6",
+                  backgroundColor: theme.subtle,
                   flexDirection: "row",
                   alignItems: "center",
                   justifyContent: "center",
@@ -547,8 +555,8 @@ export function CompanionPanel({
                   opacity: pressed ? 0.75 : 1,
                 })}
               >
-                <Pencil size={13} color={colors.text} />
-                <Text style={{ fontSize: 13, fontWeight: "600", color: colors.text }}>
+                <Pencil size={13} color={theme.text} />
+                <Text style={{ fontSize: 13, fontWeight: "600", color: theme.text }}>
                   {t("Edit")}
                 </Text>
               </Pressable>
@@ -561,11 +569,11 @@ export function CompanionPanel({
                 style={({ pressed }) => [
                   {
                     flex: 1,
-                    height: 152,
+                    height: 162,
                     borderRadius: 20,
                     padding: 14,
                     justifyContent: "space-between",
-                    opacity: pressed ? 0.88 : 1,
+                    opacity: pressed ? 0.9 : 1,
                   },
                   gradientStyle("soul"),
                 ]}
@@ -574,7 +582,7 @@ export function CompanionPanel({
                   <Text style={{ fontSize: 15, fontWeight: "700", color: "#FFFFFF" }}>
                     {t("Persona")}
                   </Text>
-                  <Text style={{ fontSize: 11, color: "rgba(255,255,255,0.8)" }}>
+                  <Text style={{ fontSize: 11, color: "rgba(255,255,255,0.82)" }}>
                     {t("Access carefully")}
                   </Text>
                 </View>
@@ -584,7 +592,7 @@ export function CompanionPanel({
                   >
                     {shortCardDate(persona?.soul.updatedAt)}
                   </Text>
-                  <Heart size={13} color="rgba(255,255,255,0.85)" fill="rgba(255,255,255,0.85)" />
+                  <Heart size={13} color="rgba(255,255,255,0.88)" fill="rgba(255,255,255,0.88)" />
                 </View>
               </Pressable>
 
@@ -594,11 +602,11 @@ export function CompanionPanel({
                 style={({ pressed }) => [
                   {
                     flex: 1,
-                    height: 152,
+                    height: 162,
                     borderRadius: 20,
                     padding: 14,
                     justifyContent: "space-between",
-                    opacity: pressed ? 0.88 : 1,
+                    opacity: pressed ? 0.9 : 1,
                   },
                   gradientStyle("memory"),
                 ]}
@@ -607,7 +615,7 @@ export function CompanionPanel({
                   <Text style={{ fontSize: 15, fontWeight: "700", color: "#FFFFFF" }}>
                     {t("Memory")}
                   </Text>
-                  <Text style={{ fontSize: 11, color: "rgba(255,255,255,0.8)" }}>
+                  <Text style={{ fontSize: 11, color: "rgba(255,255,255,0.82)" }}>
                     {t("Access carefully")}
                   </Text>
                 </View>
@@ -617,30 +625,10 @@ export function CompanionPanel({
                   >
                     {shortCardDate(persona?.memory.updatedAt)}
                   </Text>
-                  <Heart size={13} color="rgba(255,255,255,0.85)" fill="rgba(255,255,255,0.85)" />
+                  <Heart size={13} color="rgba(255,255,255,0.88)" fill="rgba(255,255,255,0.88)" />
                 </View>
               </Pressable>
             </View>
-
-            <Card
-              style={{
-                backgroundColor: "#F8FAFC",
-                borderRadius: 16,
-                padding: 14,
-                gap: 6,
-                borderWidth: 1,
-                borderColor: colors.line,
-              }}
-            >
-              <Text style={{ fontSize: 12, fontWeight: "600", color: colors.text }}>
-                {t("SOUL.md & MEMORY.md")}
-              </Text>
-              <Text style={{ fontSize: 11.5, lineHeight: 17, color: colors.muted }}>
-                {t(
-                  "Stored privately in your server data volume and never committed to Git. Tap either card to inspect or edit.",
-                )}
-              </Text>
-            </Card>
           </View>
         )}
 

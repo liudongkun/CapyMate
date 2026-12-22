@@ -7,8 +7,11 @@ import {
   Hand,
   LogOut,
   MessageSquare,
+  Monitor,
+  Moon,
   Plug,
   Settings,
+  Sun,
   X,
 } from "lucide-react-native";
 import { useEffect, useState } from "react";
@@ -18,6 +21,7 @@ import type { WikiOverview } from "../../../packages/domain/src/wiki";
 import { useAgentWorkspace } from "./agent-workspace";
 import { setLanguage, t, useLanguage } from "./i18n";
 import { ConnectionsScreen } from "./screens";
+import { ACCENT_OPTIONS, setAccentId, setThemeMode, type ThemeMode, useTheme } from "./theme";
 import { Button, CheckRow, colors, ErrorNotice, Field, Mascot, s } from "./ui";
 import { useWorkspace } from "./workspace";
 
@@ -60,6 +64,7 @@ export function SettingsModal({
   onOpenPersona: (kind: "soul" | "memory") => void;
 }) {
   const language = useLanguage();
+  const theme = useTheme();
   const { workspace, api, navigate, open, notify } = useWorkspace();
   const { data, mutate } = useAgentWorkspace();
   const [tab, setTab] = useState<SettingsTab>(initialTab);
@@ -70,6 +75,13 @@ export function SettingsModal({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [wiki, setWiki] = useState<WikiOverview | null>(null);
+  const [usageStats, setUsageStats] = useState<{
+    threads: number;
+    memories: number;
+    files: number;
+    runs: number;
+    tokens: number;
+  } | null>(null);
   const [policySummary, setPolicySummary] = useState<{
     total: number;
     byTier: Record<PermissionTier, string[]>;
@@ -103,6 +115,31 @@ export function SettingsModal({
         .request<WikiOverview>("/api/wiki/overview")
         .then(setWiki)
         .catch(() => setWiki(null));
+    } else if (tab === "general") {
+      void Promise.all([
+        api
+          .request<{ threads: unknown[] }>("/api/threads?limit=200")
+          .catch(() => ({ threads: [] })),
+        api
+          .request<{
+            telemetry?: {
+              totalSamples?: number;
+              totalPromptTokens?: number;
+              totalCompletionTokens?: number;
+            };
+          }>("/api/evals/overview")
+          .catch(() => null),
+      ]).then(([threadsRes, evalRes]) => {
+        setUsageStats({
+          threads: threadsRes.threads?.length ?? 0,
+          memories: data?.memories.length ?? 0,
+          files: workspace.files.length,
+          runs: evalRes?.telemetry?.totalSamples ?? 0,
+          tokens:
+            (evalRes?.telemetry?.totalPromptTokens ?? 0) +
+            (evalRes?.telemetry?.totalCompletionTokens ?? 0),
+        });
+      });
     } else if (tab === "permissions") {
       void api
         .request<{ total: number; byTier: Record<PermissionTier, string[]> }>(
@@ -161,14 +198,14 @@ export function SettingsModal({
             height: 610,
             maxHeight: "90%",
             borderRadius: 24,
-            backgroundColor: "#FFFFFF",
+            backgroundColor: theme.surface,
             overflow: "hidden",
             flexDirection: "row",
             borderWidth: 1,
-            borderColor: "#E9EBEE",
+            borderColor: theme.line,
             shadowColor: "#11191C",
             shadowOffset: { width: 0, height: 18 },
-            shadowOpacity: 0.14,
+            shadowOpacity: theme.isDark ? 0.45 : 0.14,
             shadowRadius: 42,
             elevation: 8,
           }}
@@ -176,9 +213,9 @@ export function SettingsModal({
           <View
             style={{
               width: 204,
-              backgroundColor: "#FAFAFA",
+              backgroundColor: theme.rail,
               borderRightWidth: 1,
-              borderRightColor: "#EFEFEF",
+              borderRightColor: theme.line,
               paddingHorizontal: 12,
               paddingVertical: 18,
               justifyContent: "space-between",
@@ -189,7 +226,7 @@ export function SettingsModal({
                 style={{
                   fontSize: 16,
                   fontWeight: "700",
-                  color: colors.text,
+                  color: theme.text,
                   paddingHorizontal: 10,
                   marginBottom: 10,
                 }}
@@ -211,19 +248,23 @@ export function SettingsModal({
                       paddingHorizontal: 11,
                       height: 36,
                       borderRadius: 10,
-                      backgroundColor: active ? "#ECEEEF" : pressed ? "#F2F3F4" : "transparent",
+                      backgroundColor: active
+                        ? theme.active
+                        : pressed
+                          ? theme.hover
+                          : "transparent",
                     })}
                   >
                     <item.icon
                       size={16}
                       strokeWidth={active ? 2 : 1.75}
-                      color={active ? colors.text : colors.muted}
+                      color={active ? theme.text : theme.muted}
                     />
                     <Text
                       style={{
                         fontSize: 13.5,
                         fontWeight: active ? "600" : "500",
-                        color: active ? colors.text : "#4B5459",
+                        color: active ? theme.text : theme.muted,
                       }}
                     >
                       {t(item.label)}
@@ -256,7 +297,7 @@ export function SettingsModal({
             </Pressable>
           </View>
 
-          <View style={{ flex: 1, minWidth: 0, backgroundColor: "#FFFFFF" }}>
+          <View style={{ flex: 1, minWidth: 0, backgroundColor: theme.surface }}>
             <View
               style={{
                 height: 58,
@@ -266,7 +307,7 @@ export function SettingsModal({
                 justifyContent: "space-between",
               }}
             >
-              <Text style={{ fontSize: 17, fontWeight: "700", color: colors.text }}>
+              <Text style={{ fontSize: 17, fontWeight: "700", color: theme.text }}>
                 {t(activeLabel)}
               </Text>
               <Pressable
@@ -277,12 +318,12 @@ export function SettingsModal({
                   width: 32,
                   height: 32,
                   borderRadius: 16,
-                  backgroundColor: pressed ? "#ECEEEF" : "#F5F6F7",
+                  backgroundColor: pressed ? theme.active : theme.subtle,
                   alignItems: "center",
                   justifyContent: "center",
                 })}
               >
-                <X size={16} color={colors.text} />
+                <X size={16} color={theme.text} />
               </Pressable>
             </View>
 
@@ -296,7 +337,7 @@ export function SettingsModal({
                 <>
                   <View
                     style={{
-                      backgroundColor: "#F6F6F7",
+                      backgroundColor: theme.subtle,
                       borderRadius: 16,
                       padding: 16,
                       flexDirection: "row",
@@ -306,10 +347,10 @@ export function SettingsModal({
                   >
                     <Mascot size={46} variant={avatar} />
                     <View style={{ flex: 1, gap: 2 }}>
-                      <Text style={{ fontSize: 14.5, fontWeight: "600", color: colors.text }}>
+                      <Text style={{ fontSize: 14.5, fontWeight: "600", color: theme.text }}>
                         {t(data?.identity.name || "CapyMate")}
                       </Text>
-                      <Text style={s.small}>
+                      <Text style={[s.small, { color: theme.muted }]}>
                         {workspace.mode === "live"
                           ? t("Self-hosted live workspace")
                           : t("Sample mode")}
@@ -321,13 +362,143 @@ export function SettingsModal({
 
                   <View
                     style={{
-                      backgroundColor: "#F6F6F7",
+                      backgroundColor: theme.subtle,
                       borderRadius: 16,
                       padding: 16,
                       gap: 10,
                     }}
                   >
-                    <Text style={{ fontSize: 13.5, fontWeight: "600", color: colors.text }}>
+                    <Text style={{ fontSize: 13.5, fontWeight: "600", color: theme.text }}>
+                      {t("Usage")}
+                    </Text>
+                    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
+                      {[
+                        { label: t("Threads"), value: String(usageStats?.threads ?? "—") },
+                        {
+                          label: t("Memories"),
+                          value: String(usageStats?.memories ?? data?.memories.length ?? 0),
+                        },
+                        {
+                          label: t("Files"),
+                          value: String(usageStats?.files ?? workspace.files.length),
+                        },
+                        {
+                          label: t("Eval tokens"),
+                          value: usageStats ? usageStats.tokens.toLocaleString() : "—",
+                        },
+                      ].map((metric) => (
+                        <View
+                          key={metric.label}
+                          style={{
+                            flex: 1,
+                            minWidth: 105,
+                            backgroundColor: theme.surface,
+                            borderRadius: 12,
+                            padding: 10,
+                            borderWidth: 1,
+                            borderColor: theme.line,
+                            gap: 2,
+                          }}
+                        >
+                          <Text style={{ fontSize: 16, fontWeight: "700", color: theme.text }}>
+                            {metric.value}
+                          </Text>
+                          <Text style={{ fontSize: 11, color: theme.muted }}>{metric.label}</Text>
+                        </View>
+                      ))}
+                    </View>
+                  </View>
+
+                  <View
+                    style={{
+                      backgroundColor: theme.subtle,
+                      borderRadius: 16,
+                      padding: 16,
+                      gap: 12,
+                    }}
+                  >
+                    <Text style={{ fontSize: 13.5, fontWeight: "600", color: theme.text }}>
+                      {t("Appearance")}
+                    </Text>
+                    <View style={s.between}>
+                      <Text style={{ fontSize: 13, color: theme.muted }}>{t("Mode")}</Text>
+                      <View
+                        style={{
+                          flexDirection: "row",
+                          backgroundColor: theme.surface,
+                          borderRadius: 18,
+                          padding: 3,
+                          borderWidth: 1,
+                          borderColor: theme.line,
+                          gap: 2,
+                        }}
+                      >
+                        {(
+                          [
+                            { id: "light" as ThemeMode, icon: Sun, label: "Light" },
+                            { id: "dark" as ThemeMode, icon: Moon, label: "Dark" },
+                            { id: "system" as ThemeMode, icon: Monitor, label: "System" },
+                          ] as const
+                        ).map((opt) => {
+                          const selected = theme.mode === opt.id;
+                          return (
+                            <Pressable
+                              key={opt.id}
+                              accessibilityRole="radio"
+                              accessibilityLabel={t(opt.label)}
+                              accessibilityState={{ checked: selected }}
+                              onPress={() => setThemeMode(opt.id)}
+                              style={{
+                                width: 32,
+                                height: 28,
+                                borderRadius: 14,
+                                alignItems: "center",
+                                justifyContent: "center",
+                                backgroundColor: selected ? theme.active : "transparent",
+                              }}
+                            >
+                              <opt.icon size={15} color={selected ? theme.text : theme.muted} />
+                            </Pressable>
+                          );
+                        })}
+                      </View>
+                    </View>
+                    <View style={s.between}>
+                      <Text style={{ fontSize: 13, color: theme.muted }}>{t("Accent color")}</Text>
+                      <View style={[s.row, { gap: 8 }]}>
+                        {ACCENT_OPTIONS.map((opt) => {
+                          const selected = theme.accentId === opt.id;
+                          return (
+                            <Pressable
+                              key={opt.id}
+                              accessibilityRole="radio"
+                              accessibilityLabel={t(opt.label)}
+                              accessibilityState={{ checked: selected }}
+                              onPress={() => setAccentId(opt.id)}
+                              style={{
+                                width: 24,
+                                height: 24,
+                                borderRadius: 12,
+                                backgroundColor: opt.swatch,
+                                borderWidth: selected ? 2.5 : 1,
+                                borderColor: selected ? theme.text : "rgba(0,0,0,0.08)",
+                              }}
+                            />
+                          );
+                        })}
+                      </View>
+                    </View>
+                  </View>
+
+                  <View
+                    style={{
+                      backgroundColor: theme.subtle,
+                      borderRadius: 16,
+                      padding: 16,
+                      gap: 10,
+                    }}
+                  >
+                    <Text style={{ fontSize: 13.5, fontWeight: "600", color: theme.text }}>
                       {t("Language")}
                     </Text>
                     <View style={[s.row, { gap: 8 }]}>
@@ -358,16 +529,16 @@ export function SettingsModal({
                               height: 34,
                               borderRadius: 17,
                               justifyContent: "center",
-                              backgroundColor: selected ? "#FFFFFF" : "transparent",
+                              backgroundColor: selected ? theme.surface : "transparent",
                               borderWidth: 1,
-                              borderColor: selected ? "#D5DBE0" : "transparent",
+                              borderColor: selected ? theme.line : "transparent",
                             }}
                           >
                             <Text
                               style={{
                                 fontSize: 13,
                                 fontWeight: selected ? "600" : "500",
-                                color: colors.text,
+                                color: theme.text,
                               }}
                             >
                               {item.label}
@@ -380,13 +551,13 @@ export function SettingsModal({
 
                   <View
                     style={{
-                      backgroundColor: "#F6F6F7",
+                      backgroundColor: theme.subtle,
                       borderRadius: 16,
                       padding: 16,
                       gap: 12,
                     }}
                   >
-                    <Text style={{ fontSize: 13.5, fontWeight: "600", color: colors.text }}>
+                    <Text style={{ fontSize: 13.5, fontWeight: "600", color: theme.text }}>
                       {t("Identity & tone")}
                     </Text>
                     <View style={[s.row, { gap: 12 }]}>

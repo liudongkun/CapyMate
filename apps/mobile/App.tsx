@@ -53,6 +53,7 @@ import { type LibraryCategory, LibraryScreen } from "./src/library-screen";
 import { BrowserScreen, CalendarScreen, FilesScreen, MailScreen } from "./src/screens";
 import { SettingsModal } from "./src/settings-modal";
 import { SpacesScreen } from "./src/spaces";
+import { useTheme } from "./src/theme";
 import { ThreadsProvider, ThreadsSheet, useFuseThread } from "./src/threads";
 import { Button, Card, colors, ErrorNotice, Field, IconButton, Mascot, s } from "./src/ui";
 import { type Detail, useWorkspace, WorkspaceContext } from "./src/workspace";
@@ -73,6 +74,7 @@ function RailIconButton({
   onPress: () => void;
 }) {
   const [hovered, setHovered] = useState(false);
+  const theme = useTheme();
   return (
     <View style={{ position: "relative", alignItems: "center", justifyContent: "center" }}>
       <Pressable
@@ -89,11 +91,11 @@ function RailIconButton({
           alignItems: "center",
           justifyContent: "center",
           backgroundColor: active
-            ? "#ECEEEF"
+            ? theme.active
             : hovered
-              ? "#F1F2F3"
+              ? theme.hover
               : pressed
-                ? "#E8EAEC"
+                ? theme.active
                 : "transparent",
           transform: [{ scale: pressed ? 0.94 : 1 }],
         })}
@@ -101,7 +103,7 @@ function RailIconButton({
         <Icon
           size={19}
           strokeWidth={active ? 2.1 : 1.75}
-          color={active ? colors.text : "#4B5459"}
+          color={active ? theme.text : theme.muted}
         />
       </Pressable>
       {hovered && Platform.OS === "web" && (
@@ -116,20 +118,20 @@ function RailIconButton({
             paddingHorizontal: 10,
             paddingVertical: 5,
             borderRadius: 11,
-            backgroundColor: "#FFFFFF",
+            backgroundColor: theme.tooltipBg,
             borderWidth: 1,
-            borderColor: "#EBEBED",
+            borderColor: theme.tooltipBorder,
             shadowColor: "#11191C",
             shadowOffset: { width: 0, height: 4 },
-            shadowOpacity: 0.09,
+            shadowOpacity: theme.isDark ? 0.35 : 0.09,
             shadowRadius: 14,
             zIndex: 999,
             ...({ whiteSpace: "nowrap" } as Record<string, string>),
           }}
         >
-          <Text style={{ fontSize: 12.5, fontWeight: "500", color: colors.text }}>{t(label)}</Text>
+          <Text style={{ fontSize: 12.5, fontWeight: "500", color: theme.text }}>{t(label)}</Text>
           {!!shortcut && (
-            <Text style={{ fontSize: 12, fontWeight: "400", color: "#737A80" }}>{shortcut}</Text>
+            <Text style={{ fontSize: 12, fontWeight: "400", color: theme.muted }}>{shortcut}</Text>
           )}
         </View>
       )}
@@ -388,6 +390,7 @@ function WorkspaceShell({
   onSignOut: () => void;
 }) {
   useLanguage();
+  const theme = useTheme();
   const { workspace, section, navigate, open } = useWorkspace();
   const { data } = useAgentWorkspace();
   const {
@@ -407,6 +410,13 @@ function WorkspaceShell({
   const [personaEditKind, setPersonaEditKind] = useState<PersonaEditKind>(null);
   const [personaRefreshToken, setPersonaRefreshToken] = useState(0);
   const [avatarHovered, setAvatarHovered] = useState(false);
+  const [centerAvatarHovered, setCenterAvatarHovered] = useState(false);
+  useEffect(() => {
+    if (Platform.OS === "web" && typeof document !== "undefined") {
+      document.documentElement.style.colorScheme = theme.isDark ? "dark" : "light";
+      document.body.style.backgroundColor = theme.canvas;
+    }
+  }, [theme.canvas, theme.isDark]);
   const { width } = useWindowDimensions();
   const desktop = width >= 960;
   const showInspector = desktop && inspectorOpen;
@@ -508,7 +518,7 @@ function WorkspaceShell({
     <>
       <WorkspaceTools />
       <SafeAreaView
-        style={{ flex: 1, backgroundColor: desktop ? "#FFFFFF" : colors.canvas }}
+        style={{ flex: 1, backgroundColor: desktop ? theme.canvas : colors.canvas }}
         edges={["top", "bottom"]}
       >
         <View style={{ flex: 1, flexDirection: desktop ? "row" : "column" }}>
@@ -516,9 +526,9 @@ function WorkspaceShell({
             <View
               style={{
                 width: 56,
-                backgroundColor: "#FAFAFA",
+                backgroundColor: theme.rail,
                 borderRightWidth: 1,
-                borderRightColor: "#ECEEEF",
+                borderRightColor: theme.line,
                 alignItems: "center",
                 justifyContent: "space-between",
                 paddingVertical: 14,
@@ -674,19 +684,19 @@ function WorkspaceShell({
             style={{
               flex: 1,
               minWidth: 0,
-              backgroundColor: desktop ? "#FFFFFF" : colors.canvas,
+              backgroundColor: desktop ? theme.canvas : colors.canvas,
             }}
           >
             {desktop ? (
               !isLibraryView && (
                 <View
                   style={{
-                    height: section === "chat" ? 72 : 56,
+                    height: section === "chat" ? 64 : 56,
                     paddingHorizontal: 18,
                     flexDirection: "row",
                     alignItems: "center",
                     justifyContent: "space-between",
-                    backgroundColor: "#FFFFFF",
+                    backgroundColor: theme.canvas,
                     zIndex: 10,
                   }}
                 >
@@ -707,82 +717,95 @@ function WorkspaceShell({
                       height: 36,
                       paddingHorizontal: 14,
                       borderRadius: 18,
-                      backgroundColor: threadsOpen && section === "chat" ? "#F0F1F2" : "#FFFFFF",
+                      backgroundColor:
+                        threadsOpen && section === "chat" ? theme.active : theme.pillBg,
                       borderWidth: 1,
-                      borderColor: "#E8EAEC",
+                      borderColor: theme.pillBorder,
                       flexDirection: "row",
                       alignItems: "center",
                       gap: 8,
                       shadowColor: "#11191C",
                       shadowOffset: { width: 0, height: 2 },
-                      shadowOpacity: 0.04,
+                      shadowOpacity: theme.isDark ? 0.25 : 0.04,
                       shadowRadius: 8,
                       opacity: pressed ? 0.78 : 1,
                     })}
                   >
-                    <Menu size={14} color={colors.text} />
-                    <Text style={{ fontSize: 13.5, fontWeight: "600", color: colors.text }}>
+                    <Menu size={14} color={theme.text} />
+                    <Text style={{ fontSize: 13.5, fontWeight: "600", color: theme.text }}>
                       {section === "chat" ? t("Chat") : t(title?.title)}
                     </Text>
                   </Pressable>
 
                   {section === "chat" && !showInspector && (
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={t("Toggle companion panel")}
-                      onPress={() => setInspectorOpen(true)}
-                      style={({ pressed }) => ({
+                    <View
+                      pointerEvents="box-none"
+                      style={{
                         position: "absolute",
                         left: 0,
                         right: 0,
-                        top: 8,
+                        top: 12,
                         alignItems: "center",
-                        pointerEvents: "box-none",
-                        opacity: pressed ? 0.78 : 1,
-                      })}
+                        zIndex: 20,
+                      }}
                     >
-                      <View
-                        style={{
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={t("Toggle companion panel")}
+                        onPress={() => setInspectorOpen(true)}
+                        onHoverIn={() => setCenterAvatarHovered(true)}
+                        onHoverOut={() => setCenterAvatarHovered(false)}
+                        style={({ pressed }) => ({
+                          width: 40,
+                          height: 40,
+                          borderRadius: 20,
+                          overflow: "hidden",
+                          backgroundColor: theme.subtle,
+                          borderWidth: 1,
+                          borderColor: theme.pillBorder,
                           alignItems: "center",
-                          paddingHorizontal: 12,
-                          paddingVertical: 2,
-                        }}
+                          justifyContent: "center",
+                          shadowColor: "#11191C",
+                          shadowOffset: { width: 0, height: 2 },
+                          shadowOpacity: theme.isDark ? 0.3 : 0.06,
+                          shadowRadius: 8,
+                          opacity: pressed ? 0.8 : 1,
+                        })}
                       >
+                        <Mascot size={38} variant={data?.identity.avatar} />
+                      </Pressable>
+                      {centerAvatarHovered && Platform.OS === "web" && (
                         <View
+                          pointerEvents="none"
                           style={{
-                            width: 40,
-                            height: 40,
-                            borderRadius: 20,
-                            overflow: "hidden",
-                            backgroundColor: "#F3F4F6",
-                            borderWidth: 1,
-                            borderColor: "#ECEEEF",
+                            marginTop: 6,
                             alignItems: "center",
-                            justifyContent: "center",
+                            paddingHorizontal: 11,
+                            paddingVertical: 5,
+                            borderRadius: 12,
+                            backgroundColor: theme.tooltipBg,
+                            borderWidth: 1,
+                            borderColor: theme.tooltipBorder,
+                            shadowColor: "#11191C",
+                            shadowOffset: { width: 0, height: 4 },
+                            shadowOpacity: theme.isDark ? 0.35 : 0.09,
+                            shadowRadius: 14,
                           }}
                         >
-                          <Mascot size={38} variant={data?.identity.avatar} />
-                        </View>
-                        <Text
-                          style={{
-                            fontSize: 11.5,
-                            fontWeight: "600",
-                            color: colors.text,
-                            marginTop: 2,
-                          }}
-                        >
-                          {t(agentName)}
-                        </Text>
-                        {activeTask && (
-                          <Text
-                            numberOfLines={1}
-                            style={{ fontSize: 10.5, color: colors.muted, maxWidth: 180 }}
-                          >
-                            {status}
+                          <Text style={{ fontSize: 12, fontWeight: "600", color: theme.text }}>
+                            {t(agentName)}
                           </Text>
-                        )}
-                      </View>
-                    </Pressable>
+                          {activeTask && (
+                            <Text
+                              numberOfLines={1}
+                              style={{ fontSize: 11, color: theme.muted, maxWidth: 190 }}
+                            >
+                              {status}
+                            </Text>
+                          )}
+                        </View>
+                      )}
+                    </View>
                   )}
 
                   <View style={[s.row, { gap: 8 }]}>
@@ -797,15 +820,15 @@ function WorkspaceShell({
                           height: 36,
                           width: 36,
                           borderRadius: 18,
-                          backgroundColor: "#FFFFFF",
+                          backgroundColor: theme.pillBg,
                           borderWidth: 1,
-                          borderColor: "#E8EAEC",
+                          borderColor: theme.pillBorder,
                           alignItems: "center",
                           justifyContent: "center",
                           opacity: pressed ? 0.75 : 1,
                         })}
                       >
-                        <Bell size={15} color={colors.text} />
+                        <Bell size={15} color={theme.text} />
                         <View
                           pointerEvents="none"
                           style={{
@@ -828,21 +851,21 @@ function WorkspaceShell({
                         height: 36,
                         paddingHorizontal: 13,
                         borderRadius: 18,
-                        backgroundColor: section === "console" ? "#F0F1F2" : "#FFFFFF",
+                        backgroundColor: section === "console" ? theme.active : theme.pillBg,
                         borderWidth: 1,
-                        borderColor: "#E8EAEC",
+                        borderColor: theme.pillBorder,
                         flexDirection: "row",
                         alignItems: "center",
                         gap: 6,
                         shadowColor: "#11191C",
                         shadowOffset: { width: 0, height: 2 },
-                        shadowOpacity: 0.04,
+                        shadowOpacity: theme.isDark ? 0.25 : 0.04,
                         shadowRadius: 8,
                         opacity: pressed ? 0.78 : 1,
                       })}
                     >
-                      <FlaskConical size={14} color={colors.text} />
-                      <Text style={{ fontSize: 13, fontWeight: "500", color: colors.text }}>
+                      <FlaskConical size={14} color={theme.text} />
+                      <Text style={{ fontSize: 13, fontWeight: "500", color: theme.text }}>
                         {t("Console")}
                       </Text>
                     </Pressable>
@@ -949,7 +972,18 @@ function WorkspaceShell({
                         {t("Back to Apps")}
                       </Button>
                     )}
-                    <Text style={[s.title, { fontSize: 25, marginBottom: 22 }]}>
+                    <Text
+                      style={[
+                        s.title,
+                        {
+                          fontSize: desktop ? 28 : 25,
+                          fontWeight: "700",
+                          letterSpacing: -0.6,
+                          color: desktop ? theme.text : colors.text,
+                          marginBottom: desktop ? 20 : 22,
+                        },
+                      ]}
+                    >
                       {t(title?.title)}
                     </Text>
                     <ErrorNotice error={error} />

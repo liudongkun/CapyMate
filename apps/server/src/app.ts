@@ -329,20 +329,16 @@ export async function createApp(
   app.post("/api/files", async (c) => {
     const data = await c.req.parseBody();
     const file = data.file;
-    if (!(file instanceof File)) throw new AppError("Choose a PDF file");
-    return c.json(
-      await files.import(
-        c.get("owner"),
-        file.name,
-        new Uint8Array(await file.arrayBuffer()),
-        "Uploaded by you",
-      ),
-      201,
-    );
+    if (!(file instanceof File)) throw new AppError("Choose a PDF or image file");
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const saved = file.type.startsWith("image/")
+      ? await files.importImage(c.get("owner"), file.name, bytes, "Uploaded by you")
+      : await files.import(c.get("owner"), file.name, bytes, "Uploaded by you");
+    return c.json(saved, 201);
   });
   app.get("/api/files/:id/content", async (c) => {
     const file = await files.get(c.get("owner"), c.req.param("id"));
-    c.header("Content-Type", "application/pdf");
+    c.header("Content-Type", file.mimeType || "application/pdf");
     c.header("Content-Disposition", `inline; filename*=UTF-8''${encodeURIComponent(file.name)}`);
     return c.body(await files.bytes(c.get("owner"), file.id));
   });

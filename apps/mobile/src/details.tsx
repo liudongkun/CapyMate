@@ -823,18 +823,42 @@ function FileDetail({ file: f }: { file: Artifact }) {
       setError(e instanceof Error ? e.message : String(e));
     }
   }
+  const isImage = f.mimeType.startsWith("image/");
   return (
     <Sheet
       title={t(f.name)}
-      subtitle={t("{0} pages · {1} KB · {2}", {
-        "0": f.pageCount,
-        "1": Math.max(1, Math.round(f.size / 1024)),
-        "2": f.source,
-      })}
+      subtitle={
+        isImage
+          ? `${Math.max(1, Math.round(f.size / 1024))} KB · ${t(f.source)}`
+          : t("{0} pages · {1} KB · {2}", {
+              "0": f.pageCount,
+              "1": Math.max(1, Math.round(f.size / 1024)),
+              "2": f.source,
+            })
+      }
       onClose={close}
       wide
     >
-      <PdfReader url={url} token={api.token} pageCount={f.pageCount} />
+      {isImage ? (
+        <View
+          style={{
+            borderRadius: 18,
+            overflow: "hidden",
+            backgroundColor: "#F5F6F7",
+            alignItems: "center",
+            justifyContent: "center",
+            minHeight: 280,
+          }}
+        >
+          <Image
+            source={{ uri: url }}
+            resizeMode="contain"
+            style={{ width: "100%", height: 460 }}
+          />
+        </View>
+      ) : (
+        <PdfReader url={url} token={api.token} pageCount={f.pageCount} />
+      )}
       <View style={[s.row, { gap: 10, marginVertical: 18, flexWrap: "wrap" }]}>
         <Button icon={Download} onPress={() => void share()}>
           {Platform.OS === "web" ? t("Open / download") : t("Save or share")}

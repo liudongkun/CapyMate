@@ -2,7 +2,17 @@
 
 最近核对日期为 2026-12-22，核对者 Antigravity。本文件用于多 Agent 与用户轮流接手，每完成一个可验证步骤后更新。
 
-## 最新交接：U2 左侧悬停气泡/快捷键 + Muse 1:1 `资源库`（移除旧桌面 `应用` 页）
+## 最新交接：U3 桌面端全量视觉对齐（Muse 8 项细节）与图片上传/语音输入/亮暗主题
+
+- 完成除原生 iOS 外全部 8 项桌面视觉对齐与交互增强（核心能力差距 `P3 / M2 / I1` 已登记至 `.agents/TASKS.md` 待下一轮推进）：
+  - **主题与外观（`apps/mobile/src/theme.ts`、`settings-modal.tsx`）**：新增零依赖外部 Store，支持 **`浅色 / 深色 / 跟随系统`** 三档实时切换（同步 `document.body` 背景与 `colorScheme`）+ **6 种主题色圆点**（天空蓝/樱花粉/雾霭紫/暖阳橙/薄荷绿/石墨黑）持久化至 `localStorage`；`设置 → 通用` 新增真实 **`使用情况`** 卡片（会话数、记忆条目、文件数、评测 Token）。
+  - **居中时间戳与工具卡收敛（`packages/domain/src/chat.ts`、`chat-client.tsx`、`chat.tsx`）**：`userMessageSchema / assistantMessageSchema` 新增可选 `createdAt`；聊天流跨天或间隔 >10min 自动渲染居中淡灰时间戳（兼容旧 `user-<epochMs>-...` ID）；修复 `查看agent progress` 漏译（`t("View {0}", { "0": t(name) })`），将 `SpaceToolCard / ServerToolCard / list_spaces / read_interviews` 收敛为轻量圆角胶囊 `CompactToolPill`。
+  - **悬停动作与虚线决策卡（`chat.tsx`、`jev-tool-card.tsx`）**：AI 消息悬停右侧浮现 `复制 / 引用回复 / ···` 小图标；`present_choices` 澄清按钮改为 Muse 风格圆角虚线框选项按钮。
+  - **纯头像顶部 + 身份页减负（`App.tsx`、`companion-panel.tsx`）**：聊天顶部居中仅保留 `40px` 圆头像，悬停才弹 `CapyMate` 与任务浮层；右栏 `身份` 页移除底部冗余说明卡并增强红/蓝渐变卡光晕质感；`动态 / 点子 / 目标` 统一 28px 粗体标题与主题画布。
+  - **真实图片上传 + 语音输入（`apps/server/src/files.ts`、`app.ts`、`details.tsx`、`chat.tsx`）**：服务端新增 `importImage`（魔数校验 PNG/JPEG/WebP/GIF，≤8MB，按真实 `mimeType` 输出），聊天 `+` 菜单支持直接上传图片/PDF 并实时进入 `资源库 → 图片` 且支持弹窗预览；输入框为空时右侧切换为 Web Speech `Mic` 语音输入按钮（Chrome/Edge）。
+- 验证证据：`biome check`（14 文件）**0 报错 0 警告**、`tsc --noEmit`（根项目 + `apps/mobile`）**0 报错**、`i18n.test.ts` + `agent-api.test.ts` **23 / 23 通过**。
+
+## 前一里程碑：U2 左侧悬停气泡/快捷键 + Muse 1:1 `资源库`（移除旧桌面 `应用` 页）
 
 - 按用户补充反馈完成 3 项桌面交互与结构修正（已热更新至 `http://192.168.5.7:8081`，后端 API 未重启）：
   - **左侧 `56px` 细栏悬停气泡与快捷键（`apps/mobile/App.tsx`）**：新增 `RailIconButton`，所有图标悬停右侧弹出白底圆角气泡提示（`zIndex: 999`、`overflow: "visible"`）；接入真实 Web 快捷键 **`Ctrl+J`（聊天）、`Ctrl+K`（搜索抽屉并聚焦）、`Ctrl+,`（设置弹窗）、`Esc`（关闭弹窗）**；非聊天页左上角自动回归圆形 `CapyMate` 头像一键返回聊天。

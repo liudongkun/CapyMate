@@ -23,6 +23,7 @@ import {
 } from "react-native";
 import type { ChatThreadSummary } from "../../../packages/domain/src/chat";
 import { t, useLanguage } from "./i18n";
+import { useTheme } from "./theme";
 import { useFuseThread } from "./threads";
 import { colors, ErrorNotice, s } from "./ui";
 import { useWorkspace } from "./workspace";
@@ -42,6 +43,7 @@ export function DesktopThreadsDrawer({
   onClose: () => void;
 }) {
   useLanguage();
+  const theme = useTheme();
   const { enabled, selection, visited, mainId, select, start } = useFuseThread();
   const { workspace, api, open } = useWorkspace();
   const inputRef = useRef<TextInput>(null);
@@ -144,9 +146,9 @@ export function DesktopThreadsDrawer({
     <View
       style={{
         width: 262,
-        backgroundColor: "#FFFFFF",
+        backgroundColor: theme.surface,
         borderRightWidth: 1,
-        borderRightColor: "#ECEEEF",
+        borderRightColor: theme.line,
         paddingHorizontal: 12,
         paddingTop: 14,
         paddingBottom: 14,
@@ -164,11 +166,11 @@ export function DesktopThreadsDrawer({
             borderRadius: 18,
             paddingHorizontal: 12,
             borderWidth: 1.5,
-            borderColor: focused ? "#4A9EF5" : "#E5E7EB",
-            backgroundColor: "#FFFFFF",
+            borderColor: focused ? "#4A9EF5" : theme.inputBorder,
+            backgroundColor: theme.surface,
           }}
         >
-          <Search size={14} color={colors.muted} />
+          <Search size={14} color={theme.muted} />
           <TextInput
             ref={inputRef}
             value={query}
@@ -176,11 +178,11 @@ export function DesktopThreadsDrawer({
             onFocus={() => setFocused(true)}
             onBlur={() => setFocused(false)}
             placeholder={t("Search")}
-            placeholderTextColor="#9AA2A8"
+            placeholderTextColor={theme.muted}
             style={{
               flex: 1,
               fontSize: 13.5,
-              color: colors.text,
+              color: theme.text,
               paddingVertical: 0,
               ...noFocusRing,
             }}
@@ -265,10 +267,10 @@ export function DesktopThreadsDrawer({
             paddingHorizontal: 12,
             justifyContent: "center",
             backgroundColor:
-              selection.id === mainId ? "#F0F1F2" : pressed ? "#F6F7F8" : "transparent",
+              selection.id === mainId ? theme.active : pressed ? theme.hover : "transparent",
           })}
         >
-          <Text style={{ fontSize: 13.5, fontWeight: "600", color: colors.text }}>
+          <Text style={{ fontSize: 13.5, fontWeight: "600", color: theme.text }}>
             {t("Main chat")}
           </Text>
         </Pressable>

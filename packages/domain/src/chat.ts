@@ -41,6 +41,7 @@ export const userMessageSchema = z.object({
   role: z.literal("user"),
   content: z.union([z.string(), z.array(z.unknown())]),
   name: z.string().optional(),
+  createdAt: z.string().optional(),
 });
 
 export const assistantMessageSchema = z.object({
@@ -49,6 +50,7 @@ export const assistantMessageSchema = z.object({
   content: z.string().optional().nullable(),
   toolCalls: z.array(toolCallSchema).optional(),
   name: z.string().optional(),
+  createdAt: z.string().optional(),
 });
 
 export const toolMessageSchema = z.object({

@@ -9,7 +9,8 @@ import {
   retryChoiceAvailable,
   selectionText,
 } from "./jev-actions";
-import { Button, Card, colors, ErrorNotice, s } from "./ui";
+import { useTheme } from "./theme";
+import { Button, colors, ErrorNotice, s } from "./ui";
 
 type JevInteraction = {
   threadId: string | null;
@@ -72,6 +73,7 @@ function ChoiceButton({
   onChoose: (optionId: string) => void;
 }) {
   useLanguage();
+  const theme = useTheme();
   if (panel.type === "comparison") {
     const caption = /exhibit/i.test(panel.title) ? "Choose this exhibit" : "Choose this option";
     return (
@@ -102,20 +104,40 @@ function ChoiceButton({
     );
   }
   return (
-    <Button
-      small
-      disabled={disabled}
-      busy={pending}
-      icon={selected ? Check : undefined}
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ disabled: disabled || pending, busy: pending, selected }}
+      disabled={disabled || pending}
       onPress={() => onChoose(option.id)}
+      style={({ pressed }) => ({
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 6,
+        paddingHorizontal: 14,
+        paddingVertical: 10,
+        borderRadius: 14,
+        borderWidth: 1,
+        borderStyle: "dashed",
+        borderColor: selected ? "#4A9EF5" : theme.dashedBorder,
+        backgroundColor: selected ? theme.bubbleUser : pressed ? theme.hover : theme.subtle,
+        opacity: disabled && !selected ? 0.55 : 1,
+      })}
     >
-      {t(option.label)}
-    </Button>
+      {pending ? (
+        <ActivityIndicator size="small" color={theme.text} />
+      ) : selected ? (
+        <Check size={14} color={theme.text} />
+      ) : null}
+      <Text style={{ fontSize: 13.5, fontWeight: "500", color: theme.text }}>
+        {t(option.label)}
+      </Text>
+    </Pressable>
   );
 }
 
 export function JevToolCard({ result, loading }: { result: unknown; loading: boolean }) {
   useLanguage();
+  const theme = useTheme();
   const interaction = useContext(JevInteractionContext);
   const [submittingId, setSubmittingId] = useState<string | null>(null);
   const [confirmedId, setConfirmedId] = useState<string | null>(null);
@@ -196,21 +218,26 @@ export function JevToolCard({ result, loading }: { result: unknown; loading: boo
   }
 
   return (
-    <Card style={{ width: "100%", maxWidth: 440, padding: 17, gap: 13 }}>
-      <View style={{ gap: 5 }}>
-        <Text style={s.heading}>{t(panel.title)}</Text>
-        {panel.mode === "sample" && <Text style={s.small}>{t("Sample · scripted decisions")}</Text>}
-        {panel.mode === "live" && <Text style={s.small}>{t("Live Jev · model decisions")}</Text>}
-        {preferredOption && !selectedId && (
-          <Text style={s.small}>
-            {t("Previous preference: {0}", { "0": preferredOption.label })}
-          </Text>
-        )}
-        {stale && <Text style={s.small}>{t("Earlier choices")}</Text>}
-        {selectedId && <Text style={s.small}>{t("Choice submitted")}</Text>}
-      </View>
+    <View style={{ width: "100%", maxWidth: 440, gap: 8, marginTop: 2 }}>
+      {!!panel.title && (
+        <Text style={{ fontSize: 12.5, fontWeight: "600", color: theme.muted }}>
+          {t(panel.title)}
+        </Text>
+      )}
+      {panel.mode === "sample" && (
+        <Text style={{ fontSize: 11, color: theme.muted }}>{t("Sample · scripted decisions")}</Text>
+      )}
+      {preferredOption && !selectedId && (
+        <Text style={{ fontSize: 11, color: theme.muted }}>
+          {t("Previous preference: {0}", { "0": preferredOption.label })}
+        </Text>
+      )}
+      {stale && <Text style={{ fontSize: 11, color: theme.muted }}>{t("Earlier choices")}</Text>}
+      {selectedId && (
+        <Text style={{ fontSize: 11, color: theme.muted }}>{t("Choice submitted")}</Text>
+      )}
       {panel.type === "clarification" ? (
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+        <View style={{ gap: 8 }}>
           {panel.options.map((option, index) => (
             <ChoiceButton
               key={option.id}
@@ -229,11 +256,20 @@ export function JevToolCard({ result, loading }: { result: unknown; loading: boo
           {panel.options.map((option, index) => (
             <View
               key={option.id}
-              style={{ borderRadius: 16, padding: 14, gap: 9, backgroundColor: "#F6F7F8" }}
+              style={{
+                borderRadius: 16,
+                padding: 14,
+                gap: 9,
+                backgroundColor: theme.subtle,
+                borderWidth: 1,
+                borderColor: theme.line,
+              }}
             >
-              <Text style={[s.text, { fontWeight: "600" }]}>{t(option.label)}</Text>
+              <Text style={[s.text, { fontWeight: "600", color: theme.text }]}>
+                {t(option.label)}
+              </Text>
               {!!option.details.length && (
-                <Text style={s.muted}>
+                <Text style={[s.muted, { color: theme.muted }]}>
                   {t(option.details.map((detail) => `• ${detail}`).join("\n"))}
                 </Text>
               )}
@@ -275,6 +311,6 @@ export function JevToolCard({ result, loading }: { result: unknown; loading: boo
           {t("Retry choice")}
         </Button>
       )}
-    </Card>
+    </View>
   );
 }

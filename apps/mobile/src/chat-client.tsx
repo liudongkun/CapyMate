@@ -168,7 +168,7 @@ function applyStreamEvent(prev: Message[], ev: BaseEvent): Message[] {
     case EventType.TEXT_MESSAGE_START: {
       const id = ev.messageId ?? makeId("msg");
       if (prev.some((m) => m.id === id)) return prev;
-      return [...prev, { id, role: "assistant", content: "" }];
+      return [...prev, { id, role: "assistant", content: "", createdAt: new Date().toISOString() }];
     }
     case EventType.TEXT_MESSAGE_CONTENT:
     case EventType.TEXT_MESSAGE_CHUNK: {
@@ -178,7 +178,11 @@ function applyStreamEvent(prev: Message[], ev: BaseEvent): Message[] {
       const id =
         ev.messageId ?? (lastAssistantIdx >= 0 ? prev[lastAssistantIdx].id : makeId("msg"));
       const idx = prev.findIndex((m) => m.id === id);
-      if (idx === -1) return [...prev, { id, role: "assistant", content: delta }];
+      if (idx === -1)
+        return [
+          ...prev,
+          { id, role: "assistant", content: delta, createdAt: new Date().toISOString() },
+        ];
       const cur = prev[idx];
       if (cur.role !== "assistant") return prev;
       const next = prev.slice();
