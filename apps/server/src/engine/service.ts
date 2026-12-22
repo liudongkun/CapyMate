@@ -35,6 +35,7 @@ import { InterviewService } from "../interviews/service.ts";
 import { LocalizationService } from "../localization/service.ts";
 import { backgroundFailure } from "../log.ts";
 import { MemoryService } from "../memory/service.ts";
+import { PersonaService } from "../persona/service.ts";
 import { ProactiveService } from "../proactive/service.ts";
 import { SearchService } from "../search.ts";
 import { SpacesService } from "../spaces/service.ts";
@@ -67,6 +68,7 @@ export class AgentService {
   readonly localization: LocalizationService;
   readonly evals: EvalService;
   readonly wiki: WikiService;
+  readonly persona: PersonaService;
   private maintenance?: ReturnType<typeof setInterval>;
   private refreshing = false;
   constructor(
@@ -89,6 +91,7 @@ export class AgentService {
     this.localization = new LocalizationService(this);
     this.evals = new EvalService(db);
     this.wiki = new WikiService(db, config);
+    this.persona = new PersonaService(db, config);
     this.worker = new TaskWorker(db, (owner, task, context) => this.execute(owner, task, context), {
       settled: (owner, task) => this.publishOutcome(owner, task),
     });
@@ -178,7 +181,7 @@ export class AgentService {
   async ensure(owner: string) {
     await this.db.insertIfAbsent(owner, "agent-settings", {
       id: "identity",
-      name: "OpenFuse",
+      name: "CapyMate",
       tone: "warm",
     });
   }
@@ -204,7 +207,7 @@ export class AgentService {
       memories,
       artifacts,
       notifications,
-      identity: identity ?? { name: "OpenFuse", tone: "warm" },
+      identity: identity ?? { name: "CapyMate", tone: "warm" },
       worker: {
         running:
           this.worker.running ||

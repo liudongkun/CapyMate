@@ -79,7 +79,7 @@ test("agent API requires a session and reports the actual worker state", async (
   );
   const workspace = await read<AgentWorkspace>("");
   assert.equal(workspace.worker.running, false);
-  assert.equal(workspace.identity.name, "OpenFuse");
+  assert.equal(workspace.identity.name, "CapyMate");
   assert.equal(workspace.identity.tone, "warm");
 });
 

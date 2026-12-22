@@ -39,6 +39,7 @@ import { verifyProposalResourceGuard } from "./governance/guards.ts";
 import { governancePolicySummary } from "./governance/policy.ts";
 import { interviewRoutes } from "./interviews/routes.ts";
 import { localizationRoutes } from "./localization/routes.ts";
+import { personaRoutes } from "./persona/routes.ts";
 import { proactiveRoutes } from "./proactive/routes.ts";
 import { rateLimit } from "./rate-limit.ts";
 import { spacesRoutes } from "./spaces/routes.ts";
@@ -216,6 +217,7 @@ export async function createApp(
   app.route("/api/localization", localizationRoutes(agent.localization));
   app.route("/api/evals", evalRoutes(agent.evals));
   app.route("/api/wiki", wikiRoutes(agent.wiki));
+  app.route("/api/persona", personaRoutes(agent.persona));
   app.route("/api/computer", computerRoutes(computer, files));
   app.get("/api/calendars", async (c) => c.json(await workspace.calendars(c.get("owner"))));
   app.get("/api/calendar/events", async (c) => {
