@@ -279,7 +279,7 @@ function EmailEditor({ draft }: { draft?: Partial<EmailDraft> & { id?: string } 
           ...(draft?.id ? { id: draft.id } : {}),
         });
         await refresh();
-        notify("Draft saved in OpenFuse.");
+        notify("Draft saved in CapyMate.");
         close();
       }
     } catch (e) {
@@ -291,7 +291,7 @@ function EmailEditor({ draft }: { draft?: Partial<EmailDraft> & { id?: string } 
   return (
     <Sheet
       title={draft?.threadId ? t("Write a reply") : t("A new message")}
-      subtitle={t("From {0} · saved privately in OpenFuse", { "0": w.profile.email })}
+      subtitle={t("From {0} · saved privately in CapyMate", { "0": w.profile.email })}
       onClose={close}
     >
       <Field

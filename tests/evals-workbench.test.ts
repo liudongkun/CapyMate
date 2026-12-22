@@ -3,13 +3,13 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import type { RunAgentInput } from "../packages/domain/src/chat.ts";
 import { lastValueFrom, toArray } from "rxjs";
 import { createApp } from "../apps/server/src/app.ts";
 import type { Config } from "../apps/server/src/config.ts";
 import { createStore } from "../apps/server/src/db.ts";
 import { ConversationAgent } from "../apps/server/src/engine/conversation.ts";
 import { interviewDemoMail } from "../apps/server/src/interviews/demo.ts";
+import type { RunAgentInput } from "../packages/domain/src/chat.ts";
 import { modelFixture } from "./helpers/model.ts";
 
 function testConfig(dir: string): Config {
@@ -37,7 +37,7 @@ test("Eval Lab API loads all 11 suites, runs allowlisted eval live, collects mul
     const htmlRes = await server.app.request("/eval-dashboard");
     assert.equal(htmlRes.status, 200);
     const html = await htmlRes.text();
-    assert.ok(html.includes("OpenFuse Eval"));
+    assert.ok(html.includes("CapyMate Eval"));
     assert.ok(html.includes("setTheme('dark')"));
     assert.ok(html.includes("TTFT"));
     assert.equal((await server.app.request("/api/evals/overview")).status, 401);

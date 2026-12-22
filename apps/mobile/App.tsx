@@ -87,8 +87,8 @@ export default function App() {
       document.documentElement.lang = language;
       document.title =
         language === "zh-CN"
-          ? "OpenFuse — 个人智能管家"
-          : "OpenFuse — a little room for everything";
+          ? "CapyMate — 你的卡皮巴拉 AI 管家"
+          : "CapyMate — your calm AI buddy & butler";
     }
   }, [language]);
   const [token, setToken] = useState("");
@@ -132,7 +132,7 @@ export default function App() {
             <Text
               style={{ fontSize: 32, color: colors.text, letterSpacing: -1, fontWeight: "500" }}
             >
-              {t("Welcome to OpenFuse.")}
+              {t("Welcome to CapyMate.")}
             </Text>
             <Text style={[s.muted, { textAlign: "center" }]}>
               {t("A little room for your day.")}
@@ -154,7 +154,7 @@ export default function App() {
                 </Button>
                 <Text style={[s.small, { marginTop: 15 }]}>
                   {t(
-                    "Local workspaces open without a key. Make sure your OpenFuse server is running at{0}{1}.",
+                    "Local workspaces open without a key. Make sure your CapyMate server is running at{0}{1}.",
                     { "0": " ", "1": API_URL },
                   )}
                 </Text>
@@ -311,7 +311,7 @@ function WorkspaceShell({
     data?.tasks.find(
       (task) => task.status === "waiting_approval" || task.status === "waiting_input",
     ) || data?.tasks.find((task) => task.status === "running");
-  const agentName = data?.identity.name || "OpenFuse";
+  const agentName = data?.identity.name || "CapyMate";
   const status = activeTask
     ? activeTask.status === "waiting_approval"
       ? `Ready to review · ${activeTask.title}`

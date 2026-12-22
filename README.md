@@ -2,10 +2,12 @@
 
 <br />
 
+<img src="./docs/assets/capybara.png" alt="CapyMate capybara" width="76" height="76" align="absmiddle" />
+&nbsp;&nbsp;
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/logo-dark.svg" />
   <source media="(prefers-color-scheme: light)" srcset="./docs/assets/logo-light.svg" />
-  <img alt="OpenFuse" src="./docs/assets/logo-light.svg" width="320" />
+  <img alt="CapyMate" src="./docs/assets/logo-light.svg" width="236" align="absmiddle" />
 </picture>
 
 <br />
@@ -13,10 +15,10 @@
 
 <hr />
 
-### 你的主动式个人管家。100% 自主可控。
+### 情绪稳定的卡皮巴拉老友，也是你的全能 AI 管家。
 
-一个可私有化部署的 Personal Agent 工程底座。<br />
-自主感知事件 · 管理分层记忆 · 守住权限边界 · 直连国产大模型。
+一个 100% 自主可控、可私有化部署的 Personal Agent 伙伴。<br />
+自主感知事件 · 记住你的偏好 · 守住权限边界 · 直连国产大模型。
 
 <br />
 
@@ -47,7 +49,7 @@
 <br />
 <br />
 
-<img src="./docs/assets/hero-banner.svg" alt="Your autonomous Personal Agent workspace" width="100%" />
+<img src="./docs/assets/hero-banner.svg" alt="CapyMate — Your calm AI buddy and Personal Agent" width="100%" />
 
 </div>
 
@@ -104,7 +106,7 @@ Push + 租约 Pull 双触发。统一邮件、面试、日程与 RSS 四源事�
 
 <div align="center">
 
-<img src="./docs/assets/eval-live-table.png" alt="OpenFuse Eval Dashboard · 5-turn live DeepSeek streaming and LLM-as-a-Judge table" width="100%" />
+<img src="./docs/assets/eval-live-table.png" alt="CapyMate Eval Dashboard · 5-turn live DeepSeek streaming and LLM-as-a-Judge table" width="100%" />
 
 <sub>实测 <code>deepseek-chat</code> 5 轮流式场景（日程改期 / 实体例外 / 全局回退 / 冲突识别 / 权限拦截）· 5/5 PASS · Judge 5.0/5 · ¥0.0056</sub>
 
@@ -242,6 +244,6 @@ node --env-file=.env --import tsx --import ./tests/setup.ts tests/evals/redteam-
 
 <div align="center">
 
-<sub>MIT License · 遵循并保留上游 <a href="./LICENSE">LICENSE</a> · <a href="./README.upstream.md">原版英文 README</a></sub>
+<sub>MIT License · CapyMate 基于开源项目 <a href="https://github.com/CopilotKit/openfuse">OpenFuse</a>（<a href="./LICENSE">LICENSE</a>）二次开发 · <a href="./README.upstream.md">原版英文 README</a></sub>
 
 </div>

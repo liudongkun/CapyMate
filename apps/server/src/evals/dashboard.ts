@@ -14,7 +14,7 @@ export function renderEvalDashboardHtml(options: { webAppUrl?: string } = {}): s
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>OpenFuse Eval · Agent 实时观测与评测台</title>
+<title>CapyMate Eval · Agent 实时观测与评测台</title>
 <style>
   :root, html[data-theme="light"] {
     --bg: #f8fafc;
@@ -284,7 +284,7 @@ export function renderEvalDashboardHtml(options: { webAppUrl?: string } = {}): s
       <div class="brand">
         <div class="brand-logo">OF</div>
         <div>
-          <div class="brand-name">OpenFuse Eval</div>
+          <div class="brand-name">CapyMate Eval</div>
           <div class="brand-sub">Observability &amp; Evals</div>
         </div>
       </div>
@@ -312,7 +312,7 @@ export function renderEvalDashboardHtml(options: { webAppUrl?: string } = {}): s
         <button class="theme-opt" id="theme-dark-btn" onclick="setTheme('dark')">🌙 暗色</button>
       </div>
       <a class="back-link" href="${webAppUrl}/?section=console" target="_blank" rel="noreferrer">⚙ 记忆与权限控制台</a>
-      <a class="back-link" href="${webAppUrl}" target="_blank" rel="noreferrer">↗ 返回 OpenFuse 对话</a>
+      <a class="back-link" href="${webAppUrl}" target="_blank" rel="noreferrer">↗ 返回 CapyMate 对话</a>
     </div>
   </aside>
 
@@ -541,7 +541,7 @@ export function renderEvalDashboardHtml(options: { webAppUrl?: string } = {}): s
 
 <div class="auth-modal" id="auth-modal">
   <div class="auth-card">
-    <div class="card-title">连接 OpenFuse Eval</div>
+    <div class="card-title">连接 CapyMate Eval</div>
     <div class="card-sub">当前为 live 模式，请输入 Access Key 访问评测与遥测接口。</div>
     <input class="text-input" id="access-key-input" type="password" placeholder="Workspace access key" />
     <button class="btn primary" onclick="signInLive()">连接</button>

@@ -40,12 +40,12 @@
     <!-- Top subtle status pill -->
     <rect x="444" y="48" width="312" height="32" rx="16" fill="#ffffff" fill-opacity="0.06" stroke="#ffffff" stroke-opacity="0.14"/>
     <circle cx="468" cy="64" r="4" fill="#34d399"/>
-    <text x="482" y="69" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12.5" font-weight="600" letter-spacing="0.4" fill="#e2e8f0">ZERO CLOUD LOCK-IN · SELF-HOSTED SSE</text>
+    <text x="482" y="69" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12.5" font-weight="600" letter-spacing="0.4" fill="#e2e8f0">CAPYMATE · SELF-HOSTED AI COMPANION</text>
 
     <!-- Editorial hero headline (OpenBot inspired) -->
-    <text x="600" y="168" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="68" font-weight="800" letter-spacing="-2.4" fill="#ffffff">Your autonomous</text>
-    <text x="600" y="252" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="76" font-weight="800" letter-spacing="-2.8" fill="url(#headlineGrad)">Personal Agent</text>
-    <text x="600" y="330" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="64" font-weight="800" letter-spacing="-2.2" fill="#e2e8f0">workspace.</text>
+    <text x="600" y="168" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="68" font-weight="800" letter-spacing="-2.4" fill="#ffffff">Your calm AI buddy</text>
+    <text x="600" y="252" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="76" font-weight="800" letter-spacing="-2.8" fill="url(#headlineGrad)">&amp; Personal Agent</text>
+    <text x="600" y="330" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="64" font-weight="800" letter-spacing="-2.2" fill="#e2e8f0">always on call.</text>
 
     <!-- Crisp 4-card glassmorphism KPI row -->
     <g transform="translate(88, 384)">

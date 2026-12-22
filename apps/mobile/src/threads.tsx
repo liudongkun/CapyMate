@@ -182,7 +182,7 @@ export function ThreadsSheet({ onClose }: { onClose: () => void }) {
 
   return (
     <Sheet
-      title={t("OpenFuse")}
+      title={t("CapyMate")}
       subtitle={workspace.mode === "sample" ? t("Your workspace") : t(workspace.profile.name)}
       onClose={onClose}
     >

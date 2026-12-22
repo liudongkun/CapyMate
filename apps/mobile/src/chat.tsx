@@ -1002,7 +1002,7 @@ export function ChatScreen({
               </Text>
             </Pressable>
             <TextInput
-              accessibilityLabel={t("Message OpenFuse")}
+              accessibilityLabel={t("Message CapyMate")}
               value={draft}
               onChangeText={setDraft}
               onContentSizeChange={(event) =>

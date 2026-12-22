@@ -426,7 +426,7 @@ export function Mascot({
     lilac: "#F1ECF9",
   }[variant];
   return (
-    <View accessibilityLabel={t("OpenFuse capybara")} style={{ width: size, height: size }}>
+    <View accessibilityLabel={t("CapyMate capybara")} style={{ width: size, height: size }}>
       <View
         style={{
           position: "absolute",

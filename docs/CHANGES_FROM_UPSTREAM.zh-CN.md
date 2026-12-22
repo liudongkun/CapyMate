@@ -1,4 +1,4 @@
-# 与上游 OpenFuse 的二次开发变更清单
+# CapyMate · 与上游 OpenFuse 的二次开发变更清单
 
 上游基准：`CopilotKit/openfuse`（MIT），本分支 `liudongkun/seahare` 在 `origin/main` 之上新增 26+ 笔小步提交，核心业务增量集中在以下目录与模块。原版英文说明保留在 [README.upstream.md](../README.upstream.md)。
 
