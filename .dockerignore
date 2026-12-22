@@ -1,0 +1,23 @@
+# Exclude heavy local directories, build outputs, docs, and secrets from Docker build context.
+node_modules/
+**/node_modules/
+.git/
+.gitignore
+.env
+.env.*
+!.env.docker.example
+.openfuse/
+.openmuse/
+.expo/
+**/.expo/
+.agents/
+artifacts/
+dist/
+apps/mobile/dist/
+apps/mobile/ios/
+apps/mobile/android/
+docs/
+tests/
+*.log
+*.tsbuildinfo
+.DS_Store

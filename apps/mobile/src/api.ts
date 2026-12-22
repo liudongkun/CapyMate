@@ -1,9 +1,11 @@
 import { Platform } from "react-native";
 import { readApiPayload } from "./api-response";
 
+const rawApiUrl = process.env.EXPO_PUBLIC_API_URL?.trim();
 export const API_URL = (
-  process.env.EXPO_PUBLIC_API_URL ||
-  (Platform.OS === "android" ? "http://10.0.2.2:8787" : "http://localhost:8787")
+  rawApiUrl === "same-origin" && Platform.OS === "web" && typeof window !== "undefined"
+    ? window.location.origin
+    : rawApiUrl || (Platform.OS === "android" ? "http://10.0.2.2:8787" : "http://localhost:8787")
 ).replace(/\/$/, "");
 
 export class FuseApi {
