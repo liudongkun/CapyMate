@@ -1,13 +1,16 @@
-# syntax=docker/dockerfile:1
+ARG NODE_IMAGE=node:24-alpine
 
 # --- Stage 1: Base runtime with pnpm (match package.json without corepack fetch) ---
-FROM node:24-alpine AS base
+FROM ${NODE_IMAGE} AS base
 WORKDIR /app
 ARG NPM_REGISTRY=
 ENV npm_config_manage_package_manager_versions=false
 RUN if [ -n "$NPM_REGISTRY" ]; then \
       npm config set registry "$NPM_REGISTRY"; \
-    fi && npm install -g pnpm@11.19.0
+    fi && npm install -g pnpm@11.19.0 && \
+    if [ -n "$NPM_REGISTRY" ]; then \
+      pnpm config set registry "$NPM_REGISTRY"; \
+    fi
 
 # Copy only manifests needed for root backend workspace resolution.
 # Using --filter . keeps Expo / React Native / Playwright out of the server image.
@@ -29,7 +32,7 @@ FROM base AS prod-deps
 RUN pnpm install --prod --frozen-lockfile --filter .
 
 # --- Stage 4: Lean production API + in-process task worker image ---
-FROM node:24-alpine AS api
+FROM ${NODE_IMAGE} AS api
 WORKDIR /app
 ENV NODE_ENV=production \
     HOST=0.0.0.0 \

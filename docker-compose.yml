@@ -4,6 +4,7 @@ services:
       context: .
       target: api
       args:
+        NODE_IMAGE: "${NODE_IMAGE:-node:24-alpine}"
         NPM_REGISTRY: "${NPM_REGISTRY:-}"
     image: openfuse-api:local
     restart: unless-stopped
@@ -35,7 +36,7 @@ services:
       retries: 3
 
   web:
-    image: nginx:alpine
+    image: "${NGINX_IMAGE:-nginx:alpine}"
     restart: unless-stopped
     depends_on:
       api:
