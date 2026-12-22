@@ -33,6 +33,12 @@ export function proactiveRoutes(service: ProactiveService): Hono<{ Variables: { 
 
   app.post("/digest/flush", async (c) => c.json(await service.flushDigest(c.get("owner"))));
 
+  app.post("/briefing/send", async (c) => {
+    const raw = await c.req.text();
+    const body = z.object({ force: z.boolean().optional() }).parse(raw ? JSON.parse(raw) : {});
+    return c.json(await service.sendDailyBriefing(c.get("owner"), { force: body.force }));
+  });
+
   app.get("/channels", async (c) => c.json(await service.delivery.listChannels(c.get("owner"))));
 
   app.post("/channels", async (c) => {

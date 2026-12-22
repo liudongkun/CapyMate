@@ -239,6 +239,13 @@ export class ProactiveService {
           undefined,
           notifyKey,
         );
+        await this.agent.threads
+          .appendToMainChat(owner, {
+            id: `proactive-${event.fingerprint.slice(0, 16)}`,
+            content: `${event.title}\n\n${event.summary}${triage.reasons.length ? `\n\n（${triage.reasons.join("；")}）` : ""}`,
+            createdAt: processedAt,
+          })
+          .catch(() => undefined);
         notificationId = digestHash(notifyKey);
       } else if (triage.decision === "act_plan") {
         if (triage.plannedAction.kind === "prepare_action" && triage.plannedAction.actionProposal) {
@@ -259,6 +266,13 @@ export class ProactiveService {
               undefined,
               notifyKey,
             );
+            await this.agent.threads
+              .appendToMainChat(owner, {
+                id: `proactive-prop-${event.fingerprint.slice(0, 16)}`,
+                content: `待确认操作：${proposal.title}\n${triage.reasons.join("；")}。\n请在右侧「批准」栏确认后再执行。`,
+                createdAt: processedAt,
+              })
+              .catch(() => undefined);
             notificationId = digestHash(notifyKey);
           } catch {
             // If disconnected or proposal validation fails, fall back cleanly to delegating a review task.
@@ -421,6 +435,16 @@ export class ProactiveService {
     await ctx.guard();
     const { events, dispatches } = await this.poll(owner, () => ctx.guard());
     const loopState = await this.state(owner);
+    const nowMs = Date.now();
+    const localNow = new Date(nowMs);
+    const localDateKey = `${localNow.getFullYear()}-${String(localNow.getMonth() + 1).padStart(2, "0")}-${String(localNow.getDate()).padStart(2, "0")}`;
+    if (
+      loopState.enabled &&
+      loopState.lastBriefingDate !== localDateKey &&
+      localNow.getHours() >= 8
+    ) {
+      await this.sendDailyBriefing(owner, { now: nowMs }).catch(() => undefined);
+    }
     const summary = `Sensed ${events.length} events · ${dispatches.filter((d) => d.status === "planned" || d.status === "proposed").length} planned/proposed · ${dispatches.filter((d) => d.status === "notified").length} notified`;
     await ctx.event("result", "Proactive sensing cycle complete", summary);
     return {
@@ -431,6 +455,94 @@ export class ProactiveService {
       result: summary,
       plan: task.plan.map((step) => ({ ...step, status: "succeeded" })),
     };
+  }
+
+  /**
+   * Composes a Muse-style daily briefing strictly from real workspace data (calendar,
+   * unread mail, pending T3 approvals, and active goals) and posts it directly into
+   * the owner's main chat thread (plus optional Feishu/WeCom/DingTalk webhook push).
+   */
+  async sendDailyBriefing(
+    owner: string,
+    options: { now?: number; force?: boolean } = {},
+  ): Promise<{ appended: boolean; threadId: string; dateKey: string; content: string }> {
+    const now = options.now ?? Date.now();
+    const local = new Date(now);
+    const dateKey = `${local.getFullYear()}-${String(local.getMonth() + 1).padStart(2, "0")}-${String(local.getDate()).padStart(2, "0")}`;
+    const state = await this.state(owner);
+    if (!options.force && state.lastBriefingDate === dateKey) {
+      const main = await this.agent.threads.ensureMainThread(owner);
+      return { appended: false, threadId: main.threadId, dateKey, content: "" };
+    }
+
+    const [snapshot, pendingActions, goals] = await Promise.all([
+      this.agent.workspace.snapshot(owner).catch(() => null),
+      this.agent.db.list<ActionProposal>(owner, "actions").catch(() => [] as ActionProposal[]),
+      this.agent.db
+        .list<{ id: string; title: string; status: string }>(owner, "goals")
+        .catch(() => [] as Array<{ id: string; title: string; status: string }>),
+    ]);
+    const events = snapshot?.events ?? [];
+    const mails = snapshot?.mail ?? [];
+
+    const todayEvents = events
+      .filter((ev) => ev.start.startsWith(dateKey))
+      .sort((a, b) => a.start.localeCompare(b.start))
+      .slice(0, 6);
+    const unreadMail = mails.filter((m) => m.unread).slice(0, 5);
+    const awaiting = pendingActions.filter((a) => a.status === "awaiting_review");
+    const activeGoals = goals.filter((g) => g.status === "active").slice(0, 5);
+
+    const lines: string[] = [`${local.getMonth() + 1}月${local.getDate()}日简报`];
+    if (todayEvents.length) {
+      lines.push("", "今日日程：");
+      for (const ev of todayEvents) {
+        const hhmm = ev.allDay ? "全天" : ev.start.slice(11, 16);
+        lines.push(`- ${hhmm} ${ev.title}${ev.location ? `（${ev.location}）` : ""}`);
+      }
+    } else {
+      lines.push("", "今日日程：暂无已排定事件。");
+    }
+    if (unreadMail.length) {
+      lines.push("", `未读邮件（${unreadMail.length} 封）：`);
+      for (const mail of unreadMail) {
+        lines.push(`- ${mail.subject}（${mail.sender}）`);
+      }
+    }
+    if (awaiting.length) {
+      lines.push("", `待确认审批：${awaiting.length} 项（请在右侧「批准」栏查看）`);
+    }
+    if (activeGoals.length) {
+      lines.push("", `进行中目标：${activeGoals.map((g) => g.title).join("、")}`);
+    }
+    lines.push("", "需要调整安排直接回我就行。");
+
+    const content = lines.join("\n");
+    const msgId = options.force
+      ? `proactive-briefing-${dateKey}-${now}`
+      : `proactive-briefing-${dateKey}`;
+    const result = await this.agent.threads.appendToMainChat(owner, {
+      id: msgId,
+      content,
+      createdAt: new Date(now).toISOString(),
+    });
+    await this.mutateState(owner, () => ({ lastBriefingDate: dateKey }));
+    await this.delivery
+      .deliver(
+        owner,
+        {
+          title: `${local.getMonth() + 1}月${local.getDate()}日主动简报`,
+          summary: content,
+          decision: "notify",
+          importance: 0.65,
+          source: "calendar",
+          reasons: ["每日主动简报已同步至主聊天"],
+        },
+        msgId,
+        now,
+      )
+      .catch(() => undefined);
+    return { ...result, dateKey, content };
   }
 
   /** Flush accumulated low/medium-priority digest events into one consolidated notification. */
@@ -444,6 +556,13 @@ export class ProactiveService {
       .join("\n");
     const title = `主动感知摘要（${items.length} 条）`;
     await this.agent.notify(owner, title, body, undefined, key);
+    await this.agent.threads
+      .appendToMainChat(owner, {
+        id: `proactive-digest-${digestHash(key).slice(0, 16)}`,
+        content: `${title}\n\n${body}`,
+        createdAt: new Date(now).toISOString(),
+      })
+      .catch(() => undefined);
     const maxImportance = Math.max(...items.map((i) => i.importance), 0.4);
     await this.delivery
       .deliver(

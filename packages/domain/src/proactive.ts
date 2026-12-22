@@ -93,6 +93,7 @@ export interface ProactiveLoopState {
   enabled: boolean;
   intervalMinutes: number;
   lastRunAt?: string;
+  lastBriefingDate?: string;
   nextRunAt?: string | null;
   seenFingerprints: string[];
   mailCursorIds: string[];

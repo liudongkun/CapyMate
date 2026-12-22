@@ -1554,4 +1554,10 @@ export const zhCN: Record<string, string> = {
   Peach: "暖阳橙",
   Mint: "薄荷绿",
   Graphite: "石墨黑",
+  "Added to MEMORY.md.": "已写入 MEMORY.md。",
+  "Proposal dismissed.": "已忽略该条建议。",
+  "Memory updates to review ({0})": "待确认记忆更新（{0}）",
+  Apply: "采纳",
+  "Daily briefing posted to main chat.": "今日简报已推送到主聊天。",
+  "Send briefing to chat": "立即推送今日简报到主聊天",
 };

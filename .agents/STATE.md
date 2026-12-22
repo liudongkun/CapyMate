@@ -2,7 +2,19 @@
 
 最近核对日期为 2026-12-22，核对者 Antigravity。本文件用于多 Agent 与用户轮流接手，每完成一个可验证步骤后更新。
 
-## 最新交接：U3 桌面端全量视觉对齐（Muse 8 项细节）与图片上传/语音输入/亮暗主题
+## 最新交接：M2 `MEMORY.md` 20K 智能注入与待确认提案 + P3 主动简报直插主聊天
+
+- 基于 `f0bc187` 完成两项核心能力差距（`I1` 外部凭据与浏览器 worker 留待用户配置授权码/决定是否启动）：
+  - **M2（`apps/server/src/persona/{service,routes}.ts`、`engine/conversation.ts`、`apps/mobile/src/companion-panel.tsx`）**：
+    - 新增 `selectMemoryPromptBlock(content, query, 20_000)`，≤20,000 字符（含当前 `13,671` 字符 `MEMORY.md`）**100% 完整注入不截断**，超限时置顶核心段落并按词法重叠度择优筛选且标注省略块数；`SOUL.md` 上限由 `3,000` 升至 `6,000`。
+    - 新增可审阅记忆提案队列（`agent-persona-proposals`）：回合结束后若命中 `hasImplicitMemoryCue` 则自动去重排队写入提案，右栏 `身份` 页仅在存在待审提案时浮现 **`采纳 / 忽略`** 卡片，**永不静默覆写 `MEMORY.md`**；采纳后自动归入 `Facts / Preferences / Commitments` 分区并镜像到服务器磁盘。
+  - **P3（`packages/domain/src/proactive.ts`、`apps/server/src/threads.ts`、`engine/service.ts`、`proactive/{service,routes}.ts`、`apps/mobile/src/settings-modal.tsx`）**：
+    - `ThreadService` 新增幂等 `appendToMainChat`，挂载到 `AgentService.threads`。
+    - `ProactiveService` 在 `notify` / `act_plan` / `flushDigest` 时同步向主聊天插入简洁气泡，并新增 `sendDailyBriefing`（`POST /api/proactive/briefing/send`）按真实日程/未读邮件/待审批/进行中目标生成每日简报写入主聊天与可选 Webhook（定时循环启用后每天 08:00 后自动幂等触发一次）。
+    - `设置 → 消息渠道` 新增 **`立即推送今日简报到主聊天`** 一键按钮。
+- 验证证据：`biome check`（12 文件）**0 报错**、`tsc --noEmit`（根项目 + `apps/mobile`）**0 报错**、`tests/persona-proactive.test.ts` + `proactive-e2e.test.ts` + `agent-api.test.ts` + `i18n.test.ts` 共 **29 / 29 全部通过**。
+
+## 前一里程碑：U3 桌面端全量视觉对齐（Muse 8 项细节）与图片上传/语音输入/亮暗主题
 
 - 完成除原生 iOS 外全部 8 项桌面视觉对齐与交互增强（核心能力差距 `P3 / M2 / I1` 已登记至 `.agents/TASKS.md` 待下一轮推进）：
   - **主题与外观（`apps/mobile/src/theme.ts`、`settings-modal.tsx`）**：新增零依赖外部 Store，支持 **`浅色 / 深色 / 跟随系统`** 三档实时切换（同步 `document.body` 背景与 `colorScheme`）+ **6 种主题色圆点**（天空蓝/樱花粉/雾霭紫/暖阳橙/薄荷绿/石墨黑）持久化至 `localStorage`；`设置 → 通用` 新增真实 **`使用情况`** 卡片（会话数、记忆条目、文件数、评测 Token）。

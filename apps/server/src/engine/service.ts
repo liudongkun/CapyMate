@@ -39,6 +39,7 @@ import { PersonaService } from "../persona/service.ts";
 import { ProactiveService } from "../proactive/service.ts";
 import { SearchService } from "../search.ts";
 import { SpacesService } from "../spaces/service.ts";
+import { ThreadService } from "../threads.ts";
 import { WikiService } from "../wiki/service.ts";
 import type { WorkspaceService } from "../workspace.ts";
 import { analyzeSpending } from "./finance.ts";
@@ -69,6 +70,7 @@ export class AgentService {
   readonly evals: EvalService;
   readonly wiki: WikiService;
   readonly persona: PersonaService;
+  readonly threads: ThreadService;
   private maintenance?: ReturnType<typeof setInterval>;
   private refreshing = false;
   constructor(
@@ -92,6 +94,7 @@ export class AgentService {
     this.evals = new EvalService(db);
     this.wiki = new WikiService(db, config);
     this.persona = new PersonaService(db, config);
+    this.threads = new ThreadService(db);
     this.worker = new TaskWorker(db, (owner, task, context) => this.execute(owner, task, context), {
       settled: (owner, task) => this.publishOutcome(owner, task),
     });

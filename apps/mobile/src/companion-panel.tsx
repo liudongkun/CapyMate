@@ -30,9 +30,19 @@ import { useWorkspace } from "./workspace";
 type InspectorTab = "activity" | "approvals" | "identity" | "mail";
 export type PersonaEditKind = "soul" | "memory" | null;
 
+interface MemoryProposal {
+  id: string;
+  text: string;
+  section: string;
+  source: string;
+  status: "pending" | "applied" | "dismissed";
+  createdAt: string;
+}
+
 interface PersonaSnapshot {
   soul: { content: string; updatedAt: string };
   memory: { content: string; updatedAt: string };
+  proposals?: MemoryProposal[];
 }
 
 function shortCardDate(iso?: string): string {
@@ -214,11 +224,25 @@ export function CompanionPanel({
 }) {
   useLanguage();
   const theme = useTheme();
-  const { api, workspace, navigate, open } = useWorkspace();
+  const { api, workspace, navigate, open, notify } = useWorkspace();
   const { data } = useAgentWorkspace();
   const [tab, setTab] = useState<InspectorTab>("identity");
   const [persona, setPersona] = useState<PersonaSnapshot | null>(null);
   const [collapsedDays, setCollapsedDays] = useState<Record<string, boolean>>({});
+  const [decidingId, setDecidingId] = useState<string | null>(null);
+
+  async function decideProposal(id: string, decision: "apply" | "dismiss") {
+    setDecidingId(id);
+    try {
+      await api.request(`/api/persona/proposals/${encodeURIComponent(id)}`, { decision });
+      await loadPersona();
+      notify(decision === "apply" ? t("Added to MEMORY.md.") : t("Proposal dismissed."));
+    } catch {
+      // Quiet fallback if request fails.
+    } finally {
+      setDecidingId(null);
+    }
+  }
 
   const agentName = data?.identity.name || "CapyMate";
   const pendingActions = workspace.actions.filter((a) => a.status === "awaiting_review");
@@ -629,6 +653,52 @@ export function CompanionPanel({
                 </View>
               </Pressable>
             </View>
+            {(persona?.proposals?.length ?? 0) > 0 && (
+              <View style={{ gap: 8, marginTop: 4 }}>
+                <Text style={{ fontSize: 12, fontWeight: "600", color: theme.muted }}>
+                  {t("Memory updates to review ({0})", {
+                    "0": persona?.proposals?.length ?? 0,
+                  })}
+                </Text>
+                {(persona?.proposals ?? []).map((proposal) => (
+                  <View
+                    key={proposal.id}
+                    style={{
+                      backgroundColor: theme.subtle,
+                      borderRadius: 14,
+                      padding: 12,
+                      borderWidth: 1,
+                      borderColor: theme.line,
+                      gap: 8,
+                    }}
+                  >
+                    <Text style={{ fontSize: 12.5, lineHeight: 18, color: theme.text }}>
+                      {proposal.text}
+                    </Text>
+                    <View style={[s.between, { gap: 8 }]}>
+                      <Text style={{ fontSize: 11, color: theme.muted }}>{proposal.section}</Text>
+                      <View style={[s.row, { gap: 6 }]}>
+                        <Button
+                          small
+                          disabled={decidingId === proposal.id}
+                          onPress={() => void decideProposal(proposal.id, "dismiss")}
+                        >
+                          {t("Dismiss")}
+                        </Button>
+                        <Button
+                          small
+                          primary
+                          busy={decidingId === proposal.id}
+                          onPress={() => void decideProposal(proposal.id, "apply")}
+                        >
+                          {t("Apply")}
+                        </Button>
+                      </View>
+                    </View>
+                  </View>
+                ))}
+              </View>
+            )}
           </View>
         )}
 

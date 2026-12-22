@@ -673,9 +673,34 @@ export function SettingsModal({
                   <Text style={s.muted}>
                     {t("Configure Feishu, WeCom, DingTalk, or generic signed webhooks in Console.")}
                   </Text>
-                  <Button small onPress={jumpToConsole} style={{ alignSelf: "flex-start" }}>
-                    {t("Manage channels")}
-                  </Button>
+                  <View style={[s.row, { gap: 8, flexWrap: "wrap" }]}>
+                    <Button
+                      small
+                      primary
+                      busy={busy}
+                      onPress={() => {
+                        void (async () => {
+                          setBusy(true);
+                          setError("");
+                          try {
+                            await api.request("/api/proactive/briefing/send", { force: true });
+                            notify(t("Daily briefing posted to main chat."));
+                            onClose();
+                            navigate("chat");
+                          } catch (e) {
+                            setError(e instanceof Error ? e.message : String(e));
+                          } finally {
+                            setBusy(false);
+                          }
+                        })();
+                      }}
+                    >
+                      {t("Send briefing to chat")}
+                    </Button>
+                    <Button small onPress={jumpToConsole}>
+                      {t("Manage channels")}
+                    </Button>
+                  </View>
                 </View>
               )}
 

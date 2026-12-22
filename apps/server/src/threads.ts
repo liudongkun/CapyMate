@@ -143,6 +143,33 @@ export class ThreadService {
     return toSummary(next);
   }
 
+  async appendToMainChat(
+    owner: string,
+    message: { id: string; content: string; createdAt?: string; name?: string },
+  ): Promise<{ appended: boolean; threadId: string }> {
+    const main = await this.ensureMainThread(owner);
+    const current = await this.getOrCreate(owner, main.threadId, "Main chat");
+    if (current.messages.some((m) => m.id === message.id)) {
+      return { appended: false, threadId: main.threadId };
+    }
+    const createdAt = message.createdAt ?? new Date().toISOString();
+    const entry: Message = {
+      id: message.id,
+      role: "assistant",
+      content: message.content,
+      name: message.name ?? "proactive",
+      createdAt,
+    };
+    const nextMessages = [...current.messages, entry].slice(-1000);
+    await this.db.put(owner, threadsCollection, {
+      ...current,
+      messages: nextMessages,
+      messageCount: nextMessages.length,
+      updatedAt: createdAt,
+    });
+    return { appended: true, threadId: main.threadId };
+  }
+
   async remove(owner: string, threadId: string): Promise<void> {
     const existing = await this.get(owner, threadId);
     if (!existing) throw new AppError("Conversation not found", 404);
