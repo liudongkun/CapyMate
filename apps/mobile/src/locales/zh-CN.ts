@@ -1508,4 +1508,23 @@ export const zhCN: Record<string, string> = {
   "No connected mail": "暂无已连接邮件",
   "Connect Gmail or QQ/163 mail in Settings.": "可在设置中连接 Gmail 或 QQ/163 邮箱。",
   "Open Mail": "打开邮箱",
+  Images: "图片",
+  Videos: "视频",
+  Podcasts: "播客",
+  Media: "影音内容",
+  "System files": "系统文件",
+  "Create image": "创建图片",
+  "No matching images.": "没有找到匹配的图片。",
+  "No images yet": "暂无图片",
+  "Images saved from conversations or uploads will appear here.":
+    "对话中生成或上传的图片会显示在这里。",
+  "Videos are coming later": "视频功能待接入",
+  "Video generation and playback are reserved here as a placeholder.":
+    "这里先按 Muse 结构预留视频分类，后续按需接入。",
+  "Podcasts are coming later": "播客功能待接入",
+  "Audio digests and podcast notes are reserved here as a placeholder.":
+    "这里先按 Muse 结构预留播客分类，后续按需接入。",
+  "Workspace resources": "工作区资源",
+  "Image generation is not configured yet. Connect an image model later to enable it.":
+    "暂未接入图片生成模型，后续配置后即可使用。",
 };
