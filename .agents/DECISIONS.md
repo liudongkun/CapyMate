@@ -88,3 +88,10 @@
 - 保留 AG-UI 兼容的轻量化事件契约（自研 `packages/domain/src/chat.ts`），服务端直连 MIT 开源的 `@tanstack/ai` 流式引擎并经 Hono 原生 `streamSSE`（`POST /api/chat/stream`）直推前端，多步工具循环收口为单一 `RUN_STARTED ... RUN_FINISHED` 流。
 - 多会话（主会话 + 侧边会话、自动标题、重命名、归档、恢复）全部落入自有 PGlite / PostgreSQL（`apps/server/src/threads.ts`），前端自研 `chat-client.tsx`（`fetch` + `ReadableStream` SSE 增量解析 + 工具卡片注册表）。
 - `memory/`、`governance/`、`proactive/`、`localization/`、`interviews/`、`evals/` 等核心中台代码零业务逻辑改动，验证了核心 Agent 能力与聊天框架彻底解耦。
+
+## D020 · 2026-12-22 · 采用极简 2 容器 Docker Compose（`api` + `nginx` 同源反代）与可参数化镜像源
+
+面向零 Docker 基础实战与共享实验室服务器（`/` 仅剩 `15G`、运行着 Dify 11 容器、`/home-nv1` 剩 `153G`）约束，采用最小入侵容器化架构：
+- **双容器同源架构**：`api`（多阶段 `node:24-alpine`，`pnpm install --filter .` 排除 Expo/Playwright 保持精简，内置 PGlite 与 task worker，仅内网暴露 `8787`）+ `web`（复用宿主机已缓存 `nginx:latest` 或默认 `nginx:alpine`，对外只开 `8081`，同源反代 `/api/*` 与 `/eval-dashboard` 并关闭 `proxy_buffering` 保护 SSE 流式输出）。
+- **免重打包跨地址访问**：在 `apps/mobile/src/api.ts` 支持显式 `EXPO_PUBLIC_API_URL=same-origin`，同一份静态包可无缝服务局域网、Tailscale 或后续 HTTPS 域名，不破坏本地 `8081 → 8787` 开发默认行为。
+- **存储与权限隔离**：数据通过 `OPENFUSE_DATA_DIR` 挂载至 `/home-nv1/2024ldk/openfuse-data`，容器 UID/GID 通过 `APP_UID:APP_GID` 对齐宿主机避免 `EACCES`；通过 `NODE_IMAGE`/`NPM_REGISTRY`/`NGINX_IMAGE` 参数化规避旧加速源超时，不修改共享机器的 `/etc/docker/daemon.json` 或 `/etc/environment`。

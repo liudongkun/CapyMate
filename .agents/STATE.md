@@ -1,8 +1,28 @@
 # 当前状态与交接
 
-最近核对日期为 2026-12-21，核对者 Antigravity。本文件用于多 Agent 与用户轮流接手，每完成一个可验证步骤后更新。
+最近核对日期为 2026-12-22，核对者 Antigravity。本文件用于多 Agent 与用户轮流接手，每完成一个可验证步骤后更新。
 
-## 最新交接：D1 彻底去 CopilotKit / 去 AG-UI SDK 重构（零云依赖 + 原生 SSE + 本地多会话）
+## 最新交接：D2 Docker 容器化部署文件落库（E1/D1/D2 已本地提交）与 `192.168.5.7` 部署受阻记录
+
+- 在 `liudongkun/seahare` 完成 4 笔本地提交（**均未推送远端**）：
+  - `4400dd8` `feat(evals): add E1 eval lab, 3-tab telemetry dashboard, and live FC/red-team suites`
+  - `fedada1` `refactor(chat): remove CopilotKit/AG-UI SDKs for self-hosted SSE streaming and local threads`
+  - `4e87e5c` `chore(docker): add multi-stage API Dockerfile, Nginx SSE proxy, Compose, and same-origin API support`
+  - `c69aa60` `chore(docker): parameterize NODE_IMAGE and NGINX_IMAGE for mirror and cache reuse`
+- 新增 `.dockerignore`、`Dockerfile`（4 阶段多阶段构建，仅安装根后端依赖、`--filter .` 排除 Expo/Playwright、支持 `NODE_IMAGE`/`NPM_REGISTRY` 参数化与非 root `APP_UID:APP_GID`）、`deploy/nginx.conf`（`8081` 同源反代 `/api/*` 与 `/eval-dashboard`，关闭 `proxy_buffering` 保障 SSE 流式）、`docker-compose.yml`（2 容器，挂载外部 `OPENFUSE_DATA_DIR` 与 `WEB_DIST_DIR`，复用 `NGINX_IMAGE`）、`.env.docker.example`；并在 `apps/mobile/src/api.ts` 新增显式 `EXPO_PUBLIC_API_URL=same-origin` 支持。
+- 本地验证证据：
+  - `pnpm build:server`（`dist/apps/server/src/index.js`）、`apps/mobile` `tsc --noEmit`、`biome check apps/mobile/src/api.ts` **0 报错**。
+  - `EXPO_PUBLIC_API_URL=same-origin` 导出前端至 `artifacts/web-dist-docker`（`2,054 模块 / 3.39 MB / 4.58 MB 总计`）。
+  - 精简包 `artifacts/openfuse-deploy.tar.gz`（`0.33 MB`）与 `artifacts/openfuse-web-dist.tar.gz`（`1.89 MB`）均已上传至 `192.168.5.7:/home-nv1/2024ldk/openfuse`（不落库，均被 `.gitignore` 排除）。
+- 远端 `192.168.5.7` 现场与卡点（未动 Dify 11 个容器、未动 `80/443/5003`、未动 4 张 RTX 4090 与 `/etc/environment` / `/etc/docker/daemon.json`）：
+  - `/` 与 `/home` 同属 `/dev/nvme0n1p2`（`1.8T`，仅剩 `15G`）；`/home-nv1` 为独立 NVMe 盘（`916G`，剩 `153G`）；`uid=995(2024ldk)` 已在 `sudo`、`docker` 组。
+  - `docker system df`：现有镜像 `69.65GB`（43.11GB 可回收）、容器 `124` 个（11 运行中 Dify / 113 已停止占 `66.54GB`）；`nginx:latest`（192MB）已本地缓存，`8081/8787` 空闲，Tailscale IP `100.108.86.104`。
+  - `/home-nv1/2024ldk/openfuse/.env`（`0600`，含 DeepSeek 4 项模型配置与随机生成的 `OPENFUSE_ACCESS_KEY`/`TOKEN_ENCRYPTION_KEY`，未打印/未入库）、`web-dist/` 与 `/home-nv1/2024ldk/openfuse-data`（`0700`）已就绪。
+  - **已定位 2 个网络根因**：① `/etc/environment` 残留失效代理 `http://192.168.1.107:7897`（`unset` 后直连 `docker.m.daocloud.io` `401`、`registry.npmmirror.com/pnpm/11.19.0` `200`、`api.deepseek.com` `401`）；② `/etc/docker/daemon.json` 首个加速源 `docker.registry.cyou` 超时，需显式传入 `NODE_IMAGE=docker.m.daocloud.io/library/node:24-alpine`。
+  - **未完成卡点**：上传 `c69aa60` 对应的新 `Dockerfile`/`docker-compose.yml` 时出现 SSH 闪断（`10054`）与后续握手 `EOFError`（TCP `22` 可达，疑似高频建连触发 `sshd` 限流/保护）。已停止连续重试；用户可在已打开的 SSH 终端直接补 `NODE_IMAGE` 并执行 `docker compose up -d --build`（或等限流解除后重试），完成 `/api/health`、`8081` 页面与 `/eval-dashboard` 验收。
+  - 本机开发守护进程 `task-745`（`8081`）与 `task-1333`（`8787`）未受影响。本轮释放负责人。
+
+## 前一里程碑：D1 彻底去 CopilotKit / 去 AG-UI SDK 重构（零云依赖 + 原生 SSE + 本地多会话）
 
 - 基于 `liudongkun/seahare` 的 `b27ce2d`（含未提交的 E1 3 页极简评测大屏）完成方案 B：**彻底移除全部 6 个 `@copilotkit/*` 与 `@ag-ui/*` 依赖包**（`package.json` + `apps/mobile/package.json` + `pnpm-lock.yaml` + `node_modules/@copilotkit` 与 `@ag-ui` 目录均已清空为 `False`）。
 - 新增零外部依赖本地协议与工具契约 `packages/domain/src/chat.ts`（`EventType`、`EventSchemas`、`messageSchema`、`runAgentInputSchema`、`defineTool`、`parsePartialJson`），保留 AG-UI 兼容事件格式。
