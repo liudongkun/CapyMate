@@ -379,7 +379,8 @@ export const zhCN: Record<string, string> = {
   "No messages in this thread.": "此邮件往来中暂无消息。",
   "Messages you save as drafts will be here when you’re ready.":
     "已保存的草稿会出现在这里，方便你继续编辑。",
-  "Latest messages": "最近的邮件",
+  "Latest messages": "最新消息",
+  "{0} new messages": "{0}条消息",
   "Drafts · {0}": "草稿 · {0}",
   "Unread · {0}": "未读 · {0}",
   "Email ·{0}{1}": "邮件 · {0}{1}",

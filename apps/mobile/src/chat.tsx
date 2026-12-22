@@ -322,6 +322,7 @@ export function ChatScreen({
   const outbox = useSyncExternalStore(queue.subscribe, queue.getSnapshot, queue.getSnapshot);
   const followLatest = useRef(true);
   const [awayFromLatest, setAwayFromLatest] = useState(false);
+  const [seenCount, setSeenCount] = useState(0);
   const runLock = useRef(false);
   const [saveError, setSaveError] = useState("");
   const [historyError, setHistoryError] = useState("");
@@ -556,6 +557,10 @@ export function ChatScreen({
         typeof message.content === "string" &&
         message.content.trim().length > 0,
     );
+  const unseenCount = awayFromLatest ? Math.max(0, visible.length - seenCount) : 0;
+  useEffect(() => {
+    if (!awayFromLatest) setSeenCount(visible.length);
+  }, [awayFromLatest, visible.length]);
   return (
     <View style={{ flex: 1 }}>
       <ScrollView
@@ -826,18 +831,38 @@ export function ChatScreen({
         )}
       </ScrollView>
       {awayFromLatest && (
-        <Button
-          small
-          icon={ArrowDown}
-          style={{ alignSelf: "center", marginBottom: 10 }}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={
+            unseenCount > 0 ? t("{0} new messages", { "0": unseenCount }) : t("Latest messages")
+          }
           onPress={() => {
             followLatest.current = true;
             setAwayFromLatest(false);
+            setSeenCount(visible.length);
             list.current?.scrollToEnd({ animated: true });
           }}
+          style={({ pressed }) => ({
+            alignSelf: "center",
+            marginBottom: 10,
+            height: 30,
+            paddingHorizontal: 14,
+            borderRadius: 15,
+            backgroundColor: pressed ? "#A9D1F8" : "#C3E0FC",
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 5,
+            shadowColor: "#18384B",
+            shadowOffset: { width: 0, height: 2 },
+            shadowOpacity: 0.1,
+            shadowRadius: 8,
+          })}
         >
-          {t("Latest messages")}
-        </Button>
+          <Text style={{ fontSize: 12, fontWeight: "600", color: colors.text }}>
+            {unseenCount > 0 ? t("{0} new messages", { "0": unseenCount }) : t("Latest messages")}
+          </Text>
+          <ArrowDown size={13} strokeWidth={2.1} color={colors.text} />
+        </Pressable>
       )}
       <KeyboardAvoidingView
         behavior={Platform.OS === "ios" ? "padding" : undefined}
