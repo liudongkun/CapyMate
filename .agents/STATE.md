@@ -19,7 +19,11 @@
   - `docker system df`：现有镜像 `69.65GB`（43.11GB 可回收）、容器 `124` 个（11 运行中 Dify / 113 已停止占 `66.54GB`）；`nginx:latest`（192MB）已本地缓存，`8081/8787` 空闲，Tailscale IP `100.108.86.104`。
   - `/home-nv1/2024ldk/openfuse/.env`（`0600`，含 DeepSeek 4 项模型配置与随机生成的 `OPENFUSE_ACCESS_KEY`/`TOKEN_ENCRYPTION_KEY`，未打印/未入库）、`web-dist/` 与 `/home-nv1/2024ldk/openfuse-data`（`0700`）已就绪。
   - **已定位 2 个网络根因**：① `/etc/environment` 残留失效代理 `http://192.168.1.107:7897`（`unset` 后直连 `docker.m.daocloud.io` `401`、`registry.npmmirror.com/pnpm/11.19.0` `200`、`api.deepseek.com` `401`）；② `/etc/docker/daemon.json` 首个加速源 `docker.registry.cyou` 超时，需显式传入 `NODE_IMAGE=docker.m.daocloud.io/library/node:24-alpine`。
-  - **未完成卡点**：上传 `c69aa60` 对应的新 `Dockerfile`/`docker-compose.yml` 时出现 SSH 闪断（`10054`）与后续握手 `EOFError`（TCP `22` 可达，疑似高频建连触发 `sshd` 限流/保护）。已停止连续重试；用户可在已打开的 SSH 终端直接补 `NODE_IMAGE` 并执行 `docker compose up -d --build`（或等限流解除后重试），完成 `/api/health`、`8081` 页面与 `/eval-dashboard` 验收。
+- **已全部部署验收通过（2026-12-22）**：注释 `/etc/environment` 中 4 行失效代理（已备份 `.bak`）并 `daemon-reload` + `restart docker` 后，在 `docker-compose.yml` 的 `api.build` 增加 `network: host`（解决构建网桥连 `npmmirror` 超时），执行 `sudo docker compose up -d --build` 一次通过（90.2s）：
+  - `openfuse-api-1`：`Up (healthy)`（内网 `8787/tcp`，挂载 `/home-nv1/2024ldk/openfuse-data:/data`）
+  - `openfuse-web-1`：`Up`（`0.0.0.0:8081->80/tcp`，复用本地 `nginx:latest`）
+  - `GET /api/health` → `{"ok":true,"mode":"live","agentConfigured":true,"browserConfigured":false}`
+  - `WEB=200`、`EVAL=200`、容器内直连 `https://api.deepseek.com/v1/models` → `DEEPSEEK_STATUS=401`（直连畅通）。
   - 本机开发守护进程 `task-745`（`8081`）与 `task-1333`（`8787`）未受影响。本轮释放负责人。
 
 ## 前一里程碑：D1 彻底去 CopilotKit / 去 AG-UI SDK 重构（零云依赖 + 原生 SSE + 本地多会话）

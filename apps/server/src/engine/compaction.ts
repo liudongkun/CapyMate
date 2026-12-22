@@ -1,5 +1,9 @@
 import { createHash } from "node:crypto";
-import type { Message } from "../../../../packages/domain/src/chat.ts";
+import {
+  alignCutToToolBoundary,
+  type Message,
+  normalizeMessagesForModel,
+} from "../../../../packages/domain/src/chat.ts";
 import type { Store } from "../db.ts";
 import { estimateTokens } from "../memory/tokens.ts";
 import { completeModelText } from "./tanstack-agent.ts";
@@ -245,9 +249,18 @@ export async function compactConversationMessages(
   );
   let anchorIndex = -1;
   if (existingAnchor) {
-    anchorIndex = offloaded.messages.findIndex(
+    const candidateIdx = offloaded.messages.findIndex(
       (m) => m.id === existingAnchor.compactedThroughMessageId,
     );
+    // Reject stale anchors that end inside a tool-call/tool-result pair so existing
+    // threads self-heal instead of sending orphaned `role: "tool"` messages.
+    if (
+      candidateIdx >= 0 &&
+      (candidateIdx + 1 >= offloaded.messages.length ||
+        offloaded.messages[candidateIdx + 1].role !== "tool")
+    ) {
+      anchorIndex = candidateIdx;
+    }
   }
 
   const buildAnchoredView = (anchor: CompactionAnchor, tail: Message[]): Message[] => [
@@ -263,8 +276,11 @@ export async function compactConversationMessages(
 
   let workingMessages: Message[] =
     existingAnchor && anchorIndex >= 0
-      ? buildAnchoredView(existingAnchor, offloaded.messages.slice(anchorIndex + 1))
-      : offloaded.messages;
+      ? buildAnchoredView(
+          existingAnchor,
+          normalizeMessagesForModel(offloaded.messages.slice(anchorIndex + 1)).messages,
+        )
+      : normalizeMessagesForModel(offloaded.messages).messages;
 
   let currentTokens = estimateMessagesTokens(workingMessages);
 
@@ -299,10 +315,37 @@ export async function compactConversationMessages(
   }
 
   // Step 3: Token budget still exceeded -> Pre-Compaction Memory Flush + Roll Anchor Forward.
-  const newAnchorCut = Math.max(1, offloaded.messages.length - keepRecentMessages);
+  // Align the cut boundary so an atomic [assistant(toolCalls), ...tool] block is never split.
+  const rawAnchorCut = Math.max(1, offloaded.messages.length - keepRecentMessages);
+  const newAnchorCut = alignCutToToolBoundary(offloaded.messages, rawAnchorCut);
+  if (newAnchorCut === 0) {
+    // Entire history is a single indivisible tool-call sequence (or starts with tool);
+    // sanitize and return verbatim rather than splitting it.
+    const sanitized = normalizeMessagesForModel(offloaded.messages);
+    const sanitizedTokens = estimateMessagesTokens(sanitized.messages);
+    const savedPct =
+      tokensBefore > 0
+        ? Number((((tokensBefore - sanitizedTokens) / tokensBefore) * 100).toFixed(1))
+        : 0;
+    return {
+      messages: sanitized.messages,
+      anchor: null,
+      trace: {
+        triggered: offloaded.clearedCount > 0,
+        toolOutputsCleared: offloaded.clearedCount,
+        toolTokensSaved: offloaded.tokensSaved,
+        messagesCompacted: 0,
+        flushedMemoryCount: 0,
+        tokensBefore,
+        tokensAfter: sanitizedTokens,
+        tokensSavedPct: Math.max(0, savedPct),
+        method: offloaded.clearedCount > 0 ? "tool_clear_only" : "none",
+      },
+    };
+  }
   const previousCut = anchorIndex >= 0 ? anchorIndex + 1 : 0;
   const newlyCompacted = offloaded.messages.slice(previousCut, newAnchorCut);
-  const keptTail = offloaded.messages.slice(newAnchorCut);
+  const keptTail = normalizeMessagesForModel(offloaded.messages.slice(newAnchorCut)).messages;
 
   let flushedMemoryIds: string[] = [];
   if (options.onPreCompactFlush && newlyCompacted.length > 0) {

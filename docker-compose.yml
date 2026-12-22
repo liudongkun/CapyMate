@@ -3,6 +3,7 @@ services:
     build:
       context: .
       target: api
+      network: host
       args:
         NODE_IMAGE: "${NODE_IMAGE:-node:24-alpine}"
         NPM_REGISTRY: "${NPM_REGISTRY:-}"

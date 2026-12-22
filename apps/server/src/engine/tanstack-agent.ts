@@ -22,7 +22,7 @@ import type {
   RunAgentInput,
   ToolDefinition,
 } from "../../../../packages/domain/src/chat.ts";
-import { EventType } from "../../../../packages/domain/src/chat.ts";
+import { EventType, normalizeMessagesForModel } from "../../../../packages/domain/src/chat.ts";
 import { MODEL_MAX_RETRIES } from "../config.ts";
 import { resolveDomesticLlm } from "../localization/llm-providers.ts";
 
@@ -110,8 +110,17 @@ export function unknownProvider(
 
 /** Convert local chat transcript messages into TanStack AI `ModelMessage[]`. */
 export function convertMessagesToTanStack(messages: readonly Message[]): ModelMessage[] {
+  const { messages: safeMessages, stats } = normalizeMessagesForModel(messages);
+  if (
+    stats.droppedOrphanTools ||
+    stats.droppedDuplicateTools ||
+    stats.strippedDanglingToolCalls ||
+    stats.droppedEmptyAssistants
+  ) {
+    console.warn("[OpenFuse] Normalized malformed message sequence before model call", stats);
+  }
   const out: ModelMessage[] = [];
-  for (const msg of messages) {
+  for (const msg of safeMessages) {
     if (msg.role === "system" || msg.role === "developer") continue;
     if (msg.role === "user") {
       out.push({
@@ -361,7 +370,10 @@ function splitTextAtToolCalls(events: Observable<BaseEvent>) {
         afterToolCall = true;
         return messageId ? { ...event, parentMessageId: messageId } : event;
       }
-      if (event.type === EventType.TOOL_CALL_RESULT) afterToolCall = true;
+      if (event.type === EventType.TOOL_CALL_RESULT) {
+        afterToolCall = true;
+        messageId = undefined;
+      }
       return event;
     }),
   );

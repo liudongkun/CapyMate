@@ -3,7 +3,6 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import type { Message, RunAgentInput } from "../packages/domain/src/chat.ts";
 import { lastValueFrom, toArray } from "rxjs";
 import { createApp } from "../apps/server/src/app.ts";
 import type { Config } from "../apps/server/src/config.ts";
@@ -14,10 +13,17 @@ import {
   readOffloadedToolOutput,
 } from "../apps/server/src/engine/compaction.ts";
 import { ConversationAgent } from "../apps/server/src/engine/conversation.ts";
+import { convertMessagesToTanStack } from "../apps/server/src/engine/tanstack-agent.ts";
 import { measurePrefixCacheRatio } from "../apps/server/src/engine/temporal.ts";
 import { assertToolPermission } from "../apps/server/src/governance/policy.ts";
 import { hasImplicitMemoryCue } from "../apps/server/src/memory/implicit.ts";
 import { MemoryService } from "../apps/server/src/memory/service.ts";
+import {
+  alignCutToToolBoundary,
+  type Message,
+  normalizeMessagesForModel,
+  type RunAgentInput,
+} from "../packages/domain/src/chat.ts";
 import { modelFixture } from "./helpers/model.ts";
 
 const baseNow = Date.parse("2026-12-21T19:00:00+08:00");
@@ -267,6 +273,18 @@ test("ConversationAgent integrates tool-clearing, post-turn implicit mining, and
     // Put old tool output strictly before the 6-message preserved tail window.
     const messages: Message[] = [
       { id: "u1", role: "user", content: "读一下邮件" },
+      {
+        id: "a1-call",
+        role: "assistant",
+        content: "",
+        toolCalls: [
+          {
+            id: "tc-old",
+            type: "function",
+            function: { name: "read_email", arguments: "{}" },
+          },
+        ],
+      },
       { id: "t1", role: "tool", toolCallId: "tc-old", content: hugeToolText },
       { id: "a1", role: "assistant", content: "读完了。" },
       { id: "u2", role: "user", content: "好的，帮我记一下重点" },
@@ -330,5 +348,170 @@ test("ConversationAgent integrates tool-clearing, post-turn implicit mining, and
     await server.agent.stop();
     await db.close();
     await rm(dir, { recursive: true, force: true });
+  }
+});
+
+function assertOpenAiToolInvariant(
+  messages: readonly { role: string; toolCalls?: { id: string }[]; toolCallId?: string }[],
+) {
+  const pending = new Set<string>();
+  for (let i = 0; i < messages.length; i++) {
+    const msg = messages[i];
+    if (msg.role === "tool") {
+      assert.ok(
+        msg.toolCallId && pending.has(msg.toolCallId),
+        `Orphan or out-of-order tool message at index ${i}: ${msg.toolCallId}`,
+      );
+      pending.delete(msg.toolCallId);
+      continue;
+    }
+    assert.equal(
+      pending.size,
+      0,
+      `Unanswered toolCalls ${[...pending].join(",")} before role=${msg.role} at index ${i}`,
+    );
+    if (msg.role === "assistant" && msg.toolCalls?.length) {
+      for (const tc of msg.toolCalls) pending.add(tc.id);
+    }
+  }
+  assert.equal(pending.size, 0, `Dangling unanswered toolCalls at end: ${[...pending].join(",")}`);
+}
+
+test("compaction never splits assistant(toolCalls) + tool result pairs and self-heals stale poisoned anchors", async () => {
+  const db = await createStore();
+  try {
+    const bigSearchDump = "WEB_SEARCH_RESULT_SNIPPET ".repeat(320); // ~8.3KB
+    const history: Message[] = [
+      { id: "u1", role: "user", content: "先聊聊 OpenFuse 的定位" },
+      { id: "a1", role: "assistant", content: "OpenFuse 是可自托管的个人管家。" },
+      { id: "u2", role: "user", content: "CopilotKit 怎么收费？" },
+      {
+        id: "a2-call",
+        role: "assistant",
+        content: "",
+        toolCalls: [
+          {
+            id: "call_web_1",
+            type: "function",
+            function: { name: "web_search", arguments: '{"query":"CopilotKit pricing"}' },
+          },
+        ],
+      },
+      { id: "t2-res", role: "tool", toolCallId: "call_web_1", content: bigSearchDump },
+      { id: "a2-final", role: "assistant", content: "CopilotKit 按量付费 $49/月起。" },
+      { id: "u3", role: "user", content: "你什么情况会用 web_search？" },
+    ];
+
+    // Cut index 4 would land right on `t2-res` (role=tool); alignCutToToolBoundary must walk back to index 3!
+    assert.equal(alignCutToToolBoundary(history, 4), 3);
+
+    // keepRecentMessages=3 forces rawAnchorCut=4 (directly inside the web_search pair!).
+    const compacted = await compactConversationMessages(history, {
+      owner: "alice",
+      threadId: "th-tool-cut",
+      db,
+      maxHistoryTokens: 500,
+      keepRecentMessages: 3,
+      useModel: false,
+      now: baseNow,
+    });
+    assertOpenAiToolInvariant(convertMessagesToTanStack(compacted.messages));
+
+    // Simulate a legacy poisoned anchor saved right between `a2-call` and `t2-res`.
+    await db.put("alice", "thread-compactions", {
+      id: "th-tool-cut",
+      compactedThroughMessageId: "a2-call",
+      summaryText: "- stale summary",
+      compactedMessageCount: 4,
+      flushedMemoryIds: [],
+      updatedAt: new Date(baseNow).toISOString(),
+    });
+    const healed = await compactConversationMessages(history, {
+      owner: "alice",
+      threadId: "th-tool-cut",
+      db,
+      maxHistoryTokens: 500,
+      keepRecentMessages: 3,
+      useModel: false,
+      now: baseNow + 1000,
+    });
+    assertOpenAiToolInvariant(convertMessagesToTanStack(healed.messages));
+    assert.ok(healed.anchor?.compactedThroughMessageId !== "a2-call");
+  } finally {
+    await db.close();
+  }
+});
+
+test("normalizeMessagesForModel & alignCutToToolBoundary hold OpenAI tool invariants across 500 fuzzed transcripts", () => {
+  // Deterministic LCG PRNG so CI is 100% reproducible.
+  let seed = 0x51a7f00d;
+  const rand = () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 0x100000000;
+  };
+  const pick = <T>(arr: readonly T[]) => arr[Math.floor(rand() * arr.length)];
+
+  for (let trial = 0; trial < 500; trial++) {
+    const length = 1 + Math.floor(rand() * 18);
+    const messages: Message[] = [];
+    const recentCallIds: string[] = [];
+    for (let i = 0; i < length; i++) {
+      const kind = pick(["user", "assistant", "assistant_tools", "tool", "orphan_tool"] as const);
+      if (kind === "user") {
+        messages.push({ id: `m-${trial}-${i}`, role: "user", content: `u${i}` });
+      } else if (kind === "assistant") {
+        messages.push({
+          id: `m-${trial}-${i}`,
+          role: "assistant",
+          content: rand() < 0.2 ? "" : `a${i}`,
+        });
+      } else if (kind === "assistant_tools") {
+        const count = 1 + Math.floor(rand() * 3);
+        const toolCalls = Array.from({ length: count }, (_, k) => {
+          const id = `tc-${trial}-${i}-${k}`;
+          recentCallIds.push(id);
+          return {
+            id,
+            type: "function" as const,
+            function: { name: "web_search", arguments: "{}" },
+          };
+        });
+        messages.push({
+          id: `m-${trial}-${i}`,
+          role: "assistant",
+          content: rand() < 0.5 ? "" : `calling ${i}`,
+          toolCalls,
+        });
+      } else if (kind === "tool" && recentCallIds.length > 0) {
+        const toolCallId = pick(recentCallIds);
+        messages.push({ id: `m-${trial}-${i}`, role: "tool", toolCallId, content: `res-${i}` });
+      } else {
+        messages.push({
+          id: `m-${trial}-${i}`,
+          role: "tool",
+          toolCallId: `orphan-${trial}-${i}`,
+          content: "orphan",
+        });
+      }
+    }
+
+    // Full sanitizer must ALWAYS yield a protocol-valid transcript.
+    const normalized = normalizeMessagesForModel(messages);
+    assertOpenAiToolInvariant(convertMessagesToTanStack(normalized.messages));
+
+    // Every aligned cut index across the entire transcript must never land on a tool message
+    // and prepending a synthetic summary assistant before the sanitized tail must remain valid.
+    for (let cut = 0; cut <= messages.length; cut++) {
+      const aligned = alignCutToToolBoundary(messages, cut);
+      if (aligned > 0 && aligned < messages.length) {
+        assert.notEqual(messages[aligned].role, "tool");
+      }
+      const tail = normalizeMessagesForModel(messages.slice(aligned)).messages;
+      const withSummary: Message[] = [
+        { id: "summary", role: "assistant", content: "summary" },
+        ...tail,
+      ];
+      assertOpenAiToolInvariant(convertMessagesToTanStack(withSummary));
+    }
   }
 });

@@ -689,3 +689,54 @@
 
 2. **Q：自己重写 `tanstack-agent.ts` 直连 `@tanstack/ai` 遇到什么坑？**
    **A**：实测 `@tanstack/ai` v0.59 的 chunk 输出时抓到一个关键细节：多步工具调用循环里，**每一次中间 LLM Turn 结束都会发一个 `RUN_FINISHED`**（然后才执行工具、发 `TOOL_CALL_RESULT`、开始下一轮）。如果原样透传给前端，客户端会在工具刚调用完就误判整轮结束、解锁输入框。我们在外层统一收口：抑制内部每步的 `RUN_STARTED / RUN_FINISHED`，仅在整个异步流彻底完成时发射唯一一对边界事件，同时保留末步 `usage` token 统计。
+
+---
+
+## 记录 11 · 2026-12-22 · Docker 容器化部署、Nginx SSE 反代与共享服务器网络排障（D2）
+
+### 1. 部署目标与现场约束
+
+在共享实验室 Linux 服务器（`Ubuntu 20.04`，已运行 **Dify 11 容器**占用 `80/443/5003`，4× RTX 4090 正跑训练，根分区 `/` 仅剩 **`15G`**，独立 NVMe 盘 `/home-nv1` 剩 **`153G`**）上，完成零干扰、生产级容器化部署：
+- **不碰 Dify 端口与数据、不占用 GPU、不撑爆 `/`**。
+- **保障流式 SSE 体验**：经 Nginx 反向代理后不能退回“整段弹出”。
+
+---
+
+### 2. 架构设计（极简 2 容器同源架构）
+
+- **`Dockerfile`（4 阶段多阶段构建）**：`base` → `build`（`pnpm install --frozen-lockfile --filter .` 剔除 Expo/Playwright，编译 `dist/`）→ `prod-deps`（纯生产依赖）→ `api`（精简 `node:24-alpine` 镜像，支持 `NODE_IMAGE` / `NPM_REGISTRY` 参数化与非 root `APP_UID:APP_GID`）。
+- **`docker-compose.yml`**：编排 `api`（内网 `8787`，`OPENFUSE_DATA_DIR` Bind Mount 至 `/home-nv1/2024ldk/openfuse-data:/data`，配置 `/api/health` 健康检查）与 `web`（复用宿主机已缓存 `nginx:latest` 零额外拉取，对外仅开 `8081`）；`depends_on: { api: { condition: service_healthy } }` 保障启动顺序。
+- **`deploy/nginx.conf`（SSE 同源反代）**：托管 Expo Web 静态包（构建时传入 `EXPO_PUBLIC_API_URL=same-origin`，同一份产物兼容局域网/Tailscale/域名），将 `/api/*` 与 `/eval-dashboard` 转发给 `http://api:8787`，显式配置 `proxy_http_version 1.1`、`proxy_buffering off`、`proxy_cache off`、`chunked_transfer_encoding on`、`proxy_read_timeout 300s` 与 `X-Accel-Buffering no`。
+
+---
+
+### 3. 实网踩坑与排障链路（面试高含金量）
+
+1. **镜像加速源超时 + `dockerd` 继承失效全局代理**：构建报 `docker.registry.cyou` 和 `192.168.1.107:7897` `proxyconnect tcp: i/o timeout`。排查确认 terminal `unset http_proxy` 只作用于当前 Shell，而 `dockerd` 启动时继承了 `/etc/environment` 中残留的 4 行失效代理。通过检查 Dify 11 容器 `RestartPolicy`（`always`）后，备份 `/etc/environment.bak` 并注释失效行，执行 `daemon-reload && restart docker` 验证 `Environment=` 清空，`node:24-alpine` **5.6s** 拉取成功，Dify 全部自动恢复。
+2. **构建容器 `bridge` 网桥连 `npmmirror` 超时**：切换至 `build.network: host` 复用宿主机已畅通网络，90.2s 完成整镜构建与启动。
+3. **非 root 权限与 Bind Mount 隔离**：通过 `APP_UID:APP_GID` 对齐宿主机 `2024ldk(995:995)` 避免 `/data` 写权限报错；数据全部落 `/home-nv1`（`153G`），根分区 `/` 仅净增约 `1 GB`（`15G → 14G`）。
+4. **客户端本机代理劫持内网 IP**：Windows 开发机 `http_proxy=127.0.0.1:7890` 未排除 `192.168.*` 导致访问 `192.168.5.7:8081` 超时；`--noproxy "*"` 实测直通 `200`，提示配置代理绕过列表即可。
+
+---
+
+### 4. 上线验收证据
+
+- `sudo docker compose ps`：`openfuse-api-1` **`Up (healthy)`**、`openfuse-web-1` **`Up` (`0.0.0.0:8081->80/tcp`)**；原有 Dify 11 容器全部正常恢复运行。
+- 本机与服务器双端实测：`GET /api/health` → `{"ok":true,"mode":"live","agentConfigured":true,"browserConfigured":false}`，`WEB=200`，`EVAL=200`。
+- 容器内直连 `https://api.deepseek.com/v1/models` → `DEEPSEEK_STATUS=401`（直连畅通）。
+
+---
+
+### 5. 高频面试深挖 Q&A
+
+1. **Q：Docker 和虚拟机有什么本质区别？为什么用它部署？**
+   **A**：虚拟机通过 Hypervisor 虚拟整套硬件和独立 Guest OS，启动慢、内存占用大；Docker **共享宿主机 Linux 内核**，本质上是利用 **Namespace**（PID/网络/挂载/用户视图隔离）、**Cgroups**（CPU/内存限额）和 **UnionFS/OverlayFS**（分层只读镜像 + 顶层可写层）隔离出来的轻量进程。打包一次到处跑，且能和同机 Dify 服务互不干扰。
+
+2. **Q：你的 `Dockerfile` 为什么要做多阶段构建？**
+   **A**：编译 TypeScript 需要 `typescript`、源代码和全部开发依赖，但生产运行时只需要编译好的 `dist/` 和精简生产依赖。多阶段构建把构建阶段和运行阶段拆开，同时利用 `pnpm install --filter .` 排除 Expo/React Native/Playwright，并按变化频率把 `package.json / pnpm-lock.yaml` 放在代码 `COPY` 之前以命中层缓存，显著减小镜像体积并缩小攻击面。
+
+3. **Q：Nginx 反代流式 Agent（SSE）和普通 REST API 有什么不同？**
+   **A**：Nginx 默认会启用响应缓冲（攒够缓冲区再发给客户端），会把逐 token 的流式回复重新“憋成一整段”。我们显式关闭 `proxy_buffering off` 和 `proxy_cache off`，加上 `X-Accel-Buffering no`、`proxy_http_version 1.1`、`Connection ""` 和 `proxy_read_timeout 300s`，同时前后端走同源反代避免了跨域预检和端口暴露。
+
+4. **Q：容器是无状态的，重启或升级镜像会不会丢记忆和数据库？**
+   **A**：不会。容器内部文件系统在删除容器时会销毁，所以我们把 `DATA_DIR=/data` 通过 **Bind Mount** 挂载到了宿主机独立大盘 `/home-nv1/2024ldk/openfuse-data`，PGlite 数据库、长期记忆、会话和 PDF 文件完全脱离容器生命周期，执行 `docker compose down && docker compose up -d --build` 升级代码时数据零丢失。

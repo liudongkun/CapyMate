@@ -197,7 +197,9 @@ function applyStreamEvent(prev: Message[], ev: BaseEvent): Message[] {
       };
       const targetIdx = parentId
         ? prev.findIndex((m) => m.id === parentId)
-        : findLastIndex(prev, (m) => m.role === "assistant");
+        : prev.length > 0 && prev[prev.length - 1].role === "assistant"
+          ? prev.length - 1
+          : -1;
       if (targetIdx >= 0 && prev[targetIdx].role === "assistant") {
         const cur = prev[targetIdx] as Extract<Message, { role: "assistant" }>;
         if (cur.toolCalls?.some((c) => c.id === toolCallId)) return prev;

@@ -244,3 +244,89 @@ export function parsePartialJson(raw: string | undefined): Record<string, unknow
     return {};
   }
 }
+
+/**
+ * Keep compaction/window cut indices on an atomic tool-call group boundary.
+ * Never leave `messages[cut]` pointing at a `role: "tool"` message separated from
+ * its preceding `assistant(toolCalls)` turn.
+ */
+export function alignCutToToolBoundary(messages: readonly Message[], cutIndex: number): number {
+  let cut = Math.max(0, Math.min(messages.length, cutIndex));
+  if (cut >= messages.length) return messages.length;
+  while (cut > 0 && messages[cut].role === "tool") {
+    cut--;
+  }
+  return cut;
+}
+
+export interface NormalizedTranscriptStats {
+  droppedOrphanTools: number;
+  droppedDuplicateTools: number;
+  strippedDanglingToolCalls: number;
+  droppedEmptyAssistants: number;
+}
+
+/**
+ * Canonical single-point protocol invariant sanitizer for LLM chat completions.
+ * Guarantees every `role: "tool"` immediately follows an `assistant` message whose
+ * `toolCalls` contains its `toolCallId`, with no dangling unanswered `toolCalls`
+ * and no duplicate `tool` responses.
+ */
+export function normalizeMessagesForModel(messages: readonly Message[]): {
+  messages: Message[];
+  stats: NormalizedTranscriptStats;
+} {
+  const out: Message[] = [];
+  const stats: NormalizedTranscriptStats = {
+    droppedOrphanTools: 0,
+    droppedDuplicateTools: 0,
+    strippedDanglingToolCalls: 0,
+    droppedEmptyAssistants: 0,
+  };
+
+  for (let i = 0; i < messages.length; i++) {
+    const msg = messages[i];
+    if (msg.role === "tool") {
+      stats.droppedOrphanTools++;
+      continue;
+    }
+    if (msg.role !== "assistant" || !msg.toolCalls?.length) {
+      out.push(msg);
+      continue;
+    }
+
+    const declaredIds = new Set(msg.toolCalls.map((tc) => tc.id));
+    const matchedTools = new Map<string, ToolMessage>();
+    let j = i + 1;
+    while (j < messages.length && messages[j].role === "tool") {
+      const toolMsg = messages[j] as ToolMessage;
+      if (declaredIds.has(toolMsg.toolCallId)) {
+        if (matchedTools.has(toolMsg.toolCallId)) stats.droppedDuplicateTools++;
+        else matchedTools.set(toolMsg.toolCallId, toolMsg);
+      } else {
+        stats.droppedOrphanTools++;
+      }
+      j++;
+    }
+    i = j - 1;
+
+    const keptCalls = msg.toolCalls.filter((tc) => matchedTools.has(tc.id));
+    stats.strippedDanglingToolCalls += msg.toolCalls.length - keptCalls.length;
+    const orderedTools = keptCalls.map((tc) => matchedTools.get(tc.id) as ToolMessage);
+
+    if (keptCalls.length === 0) {
+      const text = typeof msg.content === "string" ? msg.content.trim() : "";
+      if (!text) {
+        stats.droppedEmptyAssistants++;
+        continue;
+      }
+      const { toolCalls: _removed, ...plain } = msg;
+      out.push(plain);
+    } else {
+      out.push({ ...msg, toolCalls: keptCalls });
+      out.push(...orderedTools);
+    }
+  }
+
+  return { messages: out, stats };
+}
