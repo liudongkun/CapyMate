@@ -38,6 +38,7 @@ import { MemoryService } from "../memory/service.ts";
 import { ProactiveService } from "../proactive/service.ts";
 import { SearchService } from "../search.ts";
 import { SpacesService } from "../spaces/service.ts";
+import { WikiService } from "../wiki/service.ts";
 import type { WorkspaceService } from "../workspace.ts";
 import { analyzeSpending } from "./finance.ts";
 import { executeModelTask, taskAnswers } from "./model.ts";
@@ -65,6 +66,7 @@ export class AgentService {
   readonly proactive: ProactiveService;
   readonly localization: LocalizationService;
   readonly evals: EvalService;
+  readonly wiki: WikiService;
   private maintenance?: ReturnType<typeof setInterval>;
   private refreshing = false;
   constructor(
@@ -86,6 +88,7 @@ export class AgentService {
     );
     this.localization = new LocalizationService(this);
     this.evals = new EvalService(db);
+    this.wiki = new WikiService(db, config);
     this.worker = new TaskWorker(db, (owner, task, context) => this.execute(owner, task, context), {
       settled: (owner, task) => this.publishOutcome(owner, task),
     });

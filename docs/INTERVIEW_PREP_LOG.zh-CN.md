@@ -740,3 +740,20 @@
 
 4. **Q：容器是无状态的，重启或升级镜像会不会丢记忆和数据库？**
    **A**：不会。容器内部文件系统在删除容器时会销毁，所以我们把 `DATA_DIR=/data` 通过 **Bind Mount** 挂载到了宿主机独立大盘 `/home-nv1/2024ldk/openfuse-data`，PGlite 数据库、长期记忆、会话和 PDF 文件完全脱离容器生命周期，执行 `docker compose down && docker compose up -d --build` 升级代码时数据零丢失。
+
+---
+
+## 记录 12 · 2026-12-22 · 可选 `LLM Wiki` 编译型个人知识库插件（W2）
+
+### 1. 为什么选 `LLM Wiki`，而不是上来就装向量数据库？
+
+个人百篇级资料（论文笔记、面试复盘、项目文档）用传统分块向量 RAG 存在“每次现翻现拼、知识无复利、难发现新旧结论矛盾、运维重”的问题。参考 Andrej Karpathy 提出的 **LLM Wiki** 模式，我们在 `CapyMate` 中新增默认关闭、兼容 **Obsidian** 的可选知识库插件：
+- **三层纯 Markdown 目录**（`${DATA_DIR}/wiki/<ownerHash>/`）：`SCHEMA.md`（编译规则）+ `raw/`（只读、SHA-256 幂等去重原始资料）+ `wiki/`（Agent 编译维护的 `index.md` 总目录、`log.md` 变更日志、`topics/` 主题页、`entities/` 实体页）。
+- **与 Memory 各司其职**：T2/C2 Memory 负责个人偏好、日程例外与短期状态（随 `<turn_context>` 预算注入）；LLM Wiki 负责沉淀领域知识，Agent 需要时先翻 `wiki/index.md` 再精准读页，不挤占常驻上下文。
+
+### 2. 安全、治理与工程验证
+
+- **路径穿越与多租户隔离**：`assertSafeWikiPath` + `realpath` 校验阻断 `..`、绝对路径、反斜杠、符号链接逃逸与非 `.md` 文件；按 `owner` SHA-256 前缀隔离目录。
+- **双模式编译与冲突保留**：支持 LLM 编译（`completeModelText`）与离线确定性降级；修改/冲突资料追加 `> [!warning] 冲突待确认`，不静默抹掉历史结论；`wiki_lint` 自动体检断链、孤儿页与未解决冲突。
+- **T3 权限治理 & KV-Cache 友好**：`wiki_search / wiki_read / wiki_lint` 注册为 `read_only`，`wiki_ingest` 注册为 `local_write`，返回值标记 `untrustedData: true`；`basePrompt` 保持 100% 静态。
+- **验证证据**：`tsc --noEmit`（根项目 + `apps/mobile`）**0 报错**、`biome check`（11 文件）**0 报错**，`tests/wiki.test.ts`（3/3）、`tests/governance.test.ts`（6/6）、`apps/mobile/test/i18n.test.ts`（6/6）共 **15 / 15 通过**。

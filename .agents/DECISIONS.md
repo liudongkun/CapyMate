@@ -95,3 +95,10 @@
 - **双容器同源架构**：`api`（多阶段 `node:24-alpine`，`pnpm install --filter .` 排除 Expo/Playwright 保持精简，内置 PGlite 与 task worker，仅内网暴露 `8787`）+ `web`（复用宿主机已缓存 `nginx:latest` 或默认 `nginx:alpine`，对外只开 `8081`，同源反代 `/api/*` 与 `/eval-dashboard` 并关闭 `proxy_buffering` 保护 SSE 流式输出）。
 - **免重打包跨地址访问**：在 `apps/mobile/src/api.ts` 支持显式 `EXPO_PUBLIC_API_URL=same-origin`，同一份静态包可无缝服务局域网、Tailscale 或后续 HTTPS 域名，不破坏本地 `8081 → 8787` 开发默认行为。
 - **存储与权限隔离**：数据通过 `OPENFUSE_DATA_DIR` 挂载至 `/home-nv1/2024ldk/openfuse-data`，容器 UID/GID 通过 `APP_UID:APP_GID` 对齐宿主机避免 `EACCES`；通过 `NODE_IMAGE`/`NPM_REGISTRY`/`NGINX_IMAGE` 参数化规避旧加速源超时，不修改共享机器的 `/etc/docker/daemon.json` 或 `/etc/environment`。
+
+## D021 · 2026-12-22 · 以「可选 LLM Wiki 编译型知识库插件」替代重向量库 RAG
+
+遵循 Andrej Karpathy 的 LLM Wiki（`SCHEMA.md` + 只读 `raw/` + 编译 `wiki/`）模式落地个人知识库（W2），而非直接引入外部向量库容器：
+- **与 Memory 清晰分层**：Memory（T2/C2）承载高频轻量个人偏好、任务状态与时间衰减召回；LLM Wiki 承载低频高复利领域知识、论文笔记与项目复盘，仅在启用且 Agent 主动调用工具时按 `wiki/index.md` 导航按需读取，不常驻挤占上下文窗口。
+- **零重依赖与 Obsidian 兼容**：纯 Markdown 文件按 `owner` 哈希目录隔离落盘 `${DATA_DIR}/wiki/`，零额外容器、人类可直接用 Obsidian 审计修改，并落实 `assertSafeWikiPath` + `realpath` 越界防护、SHA-256 幂等去重、冲突告警保留（不静默覆盖旧结论）与 `untrustedData: true` 防注入标记。
+- **可选插件边界**：默认关闭（`enabled: false`），通过控制台「知识库」页签随时启停；T3 策略中 `wiki_search / wiki_read / wiki_lint` 归为 `read_only`，`wiki_ingest` 归为 `local_write`。

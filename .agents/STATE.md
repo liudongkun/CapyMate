@@ -2,7 +2,20 @@
 
 最近核对日期为 2026-12-22，核对者 Antigravity。本文件用于多 Agent 与用户轮流接手，每完成一个可验证步骤后更新。
 
-## 最新交接：D2 Docker 容器化部署文件落库（E1/D1/D2 已本地提交）与 `192.168.5.7` 部署受阻记录
+## 最新交接：W2 可选 `LLM Wiki` 编译型个人知识库插件（兼容 Obsidian）
+
+- 基于 `CapyMate` 分支 `liudongkun/seahare`（`42255b8`）落地 Karpathy 风格 **3 层 Markdown 编译型知识库插件（默认关闭、按需启用）**：
+  - `packages/domain/src/wiki.ts`：`WikiConfig`、`WikiIngestInput`、`WikiPageSummary/Detail`、`WikiSearchHit`、`WikiLintReport`、`WikiOverview` 领域契约。
+  - `apps/server/src/wiki/service.ts`：每租户隔离存储于 `${DATA_DIR}/wiki/<ownerHash>/`（`SCHEMA.md` + 只读 `raw/` + 编译 `wiki/{index.md,log.md,topics/,entities/}`），支持 SHA-256 幂等去重、严格路径穿越/符号链接越界拦截、双模式编译器（`AGENT_BACKEND=model` LLM 编译 + 离线确定性降级）、冲突告警保留（`> [!warning] 冲突待确认`）与 `wiki_lint`（断链/孤儿页/冲突体检）。
+  - `apps/server/src/wiki/routes.ts`：挂载 `/api/wiki/{overview,toggle,ingest,search,page,lint}`（全鉴权 + owner 隔离）。
+  - `apps/server/src/governance/policy.ts` 与 `apps/server/src/engine/conversation.ts`：注册 4 个工具（`wiki_search / wiki_read / wiki_lint` 为 `read_only`，`wiki_ingest` 为 `local_write`），均校验 `isEnabled(owner)` 且返回 `untrustedData: true`，保持 `basePrompt` 静态化不破坏 KV-Cache。
+  - `apps/mobile/src/wiki-panel.tsx`、`apps/mobile/src/console.tsx`、`apps/mobile/src/locales/zh-CN.ts`：控制台新增第 6 页签「知识库」，支持开关启停、资料投递编译、搜索/阅读页面、`SCHEMA.md` 查看与一键健康体检。
+- 验证证据（本地尚未提交/推送，待用户确认部署或推 GitHub）：
+  - `tsc --noEmit`（根项目 + `apps/mobile`）**0 报错**、`biome check`（11 文件）**0 报错**。
+  - `tests/wiki.test.ts`（3/3）、`tests/governance.test.ts`（6/6）、`apps/mobile/test/i18n.test.ts`（6/6 AST 全量译文校验）共 **15 / 15 通过**。
+- 备注：GitHub 仓库已更名为 `https://github.com/liudongkun/CapyMate`（默认分支 `liudongkun/seahare`），`192.168.5.7` 线上容器当前运行 `42255b8`（尚未更新 W2）；本机重启导致旧 dev 守护进程停止，不影响远端 Docker 服务。本轮释放负责人。
+
+## 前一里程碑：D2 Docker 容器化部署文件落库（E1/D1/D2 已本地提交）与 `192.168.5.7` 部署验收
 
 - 在 `liudongkun/seahare` 完成 4 笔本地提交（**均未推送远端**）：
   - `4400dd8` `feat(evals): add E1 eval lab, 3-tab telemetry dashboard, and live FC/red-team suites`

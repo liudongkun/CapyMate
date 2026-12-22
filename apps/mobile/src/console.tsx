@@ -1,5 +1,6 @@
 import {
   Bell,
+  BookOpen,
   Brain,
   FlaskConical,
   Globe2,
@@ -36,9 +37,10 @@ import {
   SectionHeading,
   s,
 } from "./ui";
+import { WikiPanel } from "./wiki-panel";
 import { useWorkspace } from "./workspace";
 
-type ConsoleTab = "evals" | "memory" | "proactive" | "governance" | "localization";
+type ConsoleTab = "evals" | "memory" | "wiki" | "proactive" | "governance" | "localization";
 
 interface ProactiveStatusResponse {
   enabled: boolean;
@@ -211,6 +213,7 @@ export function ControlConsoleScreen() {
   const tabs: Array<{ id: ConsoleTab; label: string; icon: typeof Brain }> = [
     { id: "evals", label: "Eval Lab", icon: FlaskConical },
     { id: "memory", label: "Memory & Context", icon: Brain },
+    { id: "wiki", label: "Knowledge Wiki", icon: BookOpen },
     { id: "proactive", label: "Proactive & Push", icon: Bell },
     { id: "governance", label: "Governance", icon: ShieldCheck },
     { id: "localization", label: "Localization", icon: Globe2 },
@@ -253,6 +256,8 @@ export function ControlConsoleScreen() {
       <ErrorNotice error={error} />
 
       {tab === "evals" && <EvalLabPanel />}
+
+      {tab === "wiki" && <WikiPanel />}
 
       {tab === "memory" && (
         <View style={{ gap: 16 }}>

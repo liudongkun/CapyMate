@@ -43,6 +43,7 @@ import { proactiveRoutes } from "./proactive/routes.ts";
 import { rateLimit } from "./rate-limit.ts";
 import { spacesRoutes } from "./spaces/routes.ts";
 import { ThreadService } from "./threads.ts";
+import { wikiRoutes } from "./wiki/routes.ts";
 import { WorkspaceService } from "./workspace.ts";
 
 export async function createApp(
@@ -214,6 +215,7 @@ export async function createApp(
   app.route("/api/proactive", proactiveRoutes(agent.proactive));
   app.route("/api/localization", localizationRoutes(agent.localization));
   app.route("/api/evals", evalRoutes(agent.evals));
+  app.route("/api/wiki", wikiRoutes(agent.wiki));
   app.route("/api/computer", computerRoutes(computer, files));
   app.get("/api/calendars", async (c) => c.json(await workspace.calendars(c.get("owner"))));
   app.get("/api/calendar/events", async (c) => {
