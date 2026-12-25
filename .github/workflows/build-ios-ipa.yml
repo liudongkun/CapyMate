@@ -1,0 +1,71 @@
+name: Build Unsigned iOS IPA (TrollStore)
+
+on:
+  workflow_dispatch:
+    inputs:
+      api_url:
+        description: Default CapyMate server URL baked into the IPA (can still be changed in-app)
+        required: false
+        default: http://192.168.5.7:8081
+
+jobs:
+  build-unsigned-ipa:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11.19.0
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Prebuild iOS native project
+        working-directory: apps/mobile
+        env:
+          EXPO_PUBLIC_API_URL: ${{ inputs.api_url }}
+        run: npx expo prebuild --platform ios --clean --no-install
+
+      - name: Install CocoaPods
+        working-directory: apps/mobile/ios
+        run: pod install
+
+      - name: Build unsigned Release app
+        working-directory: apps/mobile/ios
+        env:
+          EXPO_PUBLIC_API_URL: ${{ inputs.api_url }}
+        run: |
+          WORKSPACE=$(ls -d *.xcworkspace | head -n 1)
+          SCHEME=$(basename "$WORKSPACE" .xcworkspace)
+          xcodebuild \
+            -workspace "$WORKSPACE" \
+            -scheme "$SCHEME" \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Package unsigned IPA for TrollStore
+        run: |
+          APP_PATH=$(find apps/mobile/ios/build/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -n 1)
+          mkdir -p dist-ipa/Payload
+          cp -R "$APP_PATH" dist-ipa/Payload/
+          cd dist-ipa && zip -qry CapyMate-unsigned.ipa Payload
+
+      - name: Upload CapyMate-unsigned.ipa
+        uses: actions/upload-artifact@v4
+        with:
+          name: CapyMate-unsigned-ipa
+          path: dist-ipa/CapyMate-unsigned.ipa

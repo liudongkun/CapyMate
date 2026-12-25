@@ -16,7 +16,7 @@ import type {
   EvalSuiteSummary,
   TraceExportFormat,
 } from "../../../packages/domain/src/evals";
-import { API_URL } from "./api";
+import { getApiUrl } from "./api";
 import { t, useLanguage } from "./i18n";
 import { Button, Card, Chip, colors, Empty, ErrorNotice, SectionHeading, s } from "./ui";
 import { useWorkspace } from "./workspace";
@@ -158,7 +158,7 @@ export function EvalLabPanel() {
               primary
               icon={ExternalLink}
               onPress={() => {
-                const target = `${API_URL}/eval-dashboard`;
+                const target = `${getApiUrl()}/eval-dashboard`;
                 if (Platform.OS === "web" && typeof window !== "undefined") {
                   window.open(target, "_blank", "noopener,noreferrer");
                 } else {

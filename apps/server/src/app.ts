@@ -154,18 +154,51 @@ export async function createApp(
   });
   let loginWindow = 0,
     loginAttempts = 0;
-  app.post("/api/session", async (c) => {
+  const checkLoginLimit = () => {
     if (Date.now() - loginWindow > 60000) {
       loginWindow = Date.now();
       loginAttempts = 0;
     }
     if (++loginAttempts > 30)
       throw new AppError("Too many sign-in attempts. Try again in a minute.", 429);
+  };
+  const initUserWorkspace = async (owner: string) => {
+    await workspace.ensureSample(owner, actions);
+    await agent.ensure(owner);
+    if (config.mode === "sample") await agent.refreshIdeas(owner);
+  };
+  app.get("/api/auth/config", async (c) => c.json(await auth.authConfig()));
+  app.post("/api/auth/register", async (c) => {
+    checkLoginLimit();
+    const body = z
+      .object({
+        username: z.string().min(3).max(64),
+        password: z.string().min(8).max(200),
+        displayName: z.string().max(64).optional(),
+        inviteCode: z.string().max(128).optional(),
+      })
+      .parse(await c.req.json());
+    const result = await auth.register(body);
+    await initUserWorkspace(result.user.userId);
+    return c.json(result, 201);
+  });
+  app.post("/api/auth/login", async (c) => {
+    checkLoginLimit();
+    const body = z
+      .object({
+        username: z.string().min(1).max(64),
+        password: z.string().min(1).max(200),
+      })
+      .parse(await c.req.json());
+    const result = await auth.login(body);
+    await initUserWorkspace(result.user.userId);
+    return c.json(result);
+  });
+  app.post("/api/session", async (c) => {
+    checkLoginLimit();
     const body = z.object({ accessKey: z.string().optional() }).parse(await c.req.json());
     const session = await auth.session(body.accessKey);
-    await workspace.ensureSample("local-user", actions);
-    await agent.ensure("local-user");
-    if (config.mode === "sample") await agent.refreshIdeas("local-user");
+    await initUserWorkspace("local-user");
     return c.json(session);
   });
   app.get("/api/google/callback", async (c) => {
@@ -198,6 +231,54 @@ export async function createApp(
   app.delete("/api/session", async (c) => {
     await auth.revoke(c.req.header("authorization"));
     return c.json({ ok: true });
+  });
+  app.get("/api/auth/me", async (c) => c.json(await auth.identity(c.req.header("authorization"))));
+  app.post("/api/auth/change-password", async (c) => {
+    const body = z
+      .object({
+        currentPassword: z.string().min(1).max(200),
+        newPassword: z.string().min(8).max(200),
+      })
+      .parse(await c.req.json());
+    return c.json(
+      await auth.changePassword(
+        c.req.header("authorization"),
+        body.currentPassword,
+        body.newPassword,
+      ),
+    );
+  });
+  app.get("/api/admin/users", async (c) => {
+    await auth.requireAdmin(c.req.header("authorization"));
+    return c.json({ users: await auth.listUsers() });
+  });
+  app.post("/api/admin/users", async (c) => {
+    await auth.requireAdmin(c.req.header("authorization"));
+    const body = z
+      .object({
+        username: z.string().min(3).max(64),
+        password: z.string().min(8).max(200),
+        displayName: z.string().max(64).optional(),
+        role: z.enum(["admin", "user"]).optional(),
+      })
+      .parse(await c.req.json());
+    const user = await auth.createUserByAdmin(body);
+    await initUserWorkspace(user.userId);
+    return c.json({ user }, 201);
+  });
+  app.patch("/api/admin/users/:username", async (c) => {
+    const admin = await auth.requireAdmin(c.req.header("authorization"));
+    const body = z
+      .object({
+        status: z.enum(["active", "disabled"]).optional(),
+        role: z.enum(["admin", "user"]).optional(),
+        displayName: z.string().max(64).optional(),
+        password: z.string().min(8).max(200).optional(),
+      })
+      .parse(await c.req.json());
+    return c.json({
+      user: await auth.updateUserByAdmin(c.req.param("username"), body, admin.owner),
+    });
   });
   app.get("/api/workspace", async (c) => {
     const [snapshot, reachable] = await Promise.all([

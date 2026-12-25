@@ -2,7 +2,28 @@
 
 最近核对日期为 2026-12-25，核对者 Antigravity。本文件用于多 Agent 与用户轮流接手，每完成一个可验证步骤后更新。
 
-## 最新交接：S2b `TaskWorker` 与 `maintenance` 自适应退避（兼容 Neon Scale-to-Zero）
+## 最新交接：M3 多用户账号与权限管控 + 移动端登录/动态服务器地址 + TrollStore IPA 构建流
+
+- 基于 `a2fcb74` 完成多用户账号体系（零新增依赖）与移动端 iPhone 连接准备：
+  - **后端多用户鉴权与管控（`apps/server/src/{auth,config,app}.ts`、`.env.example`、`.env.docker.example`）**：
+    - 保留原有 `POST /api/session`（`local-user` / `OPENFUSE_ACCESS_KEY`）100% 向后兼容。
+    - 新增 `scrypt` 异步随机盐哈希 + `timingSafeEqual` 校验；原子首位管理员抢占（`system/auth-meta/first-admin`）；每账号独立租户 `owner: "user:<uuid>"`（复用全库 `owner` 复合主键与哈希隔离目录）；7 天会话令牌。
+    - 新增公开接口 `GET /api/auth/config`、`POST /api/auth/register`、`POST /api/auth/login`，鉴权接口 `GET /api/auth/me`、`POST /api/auth/change-password`，管理员管控接口 `GET/POST /api/admin/users` 与 `PATCH /api/admin/users/:username`（**禁用账号或重置密码立即吊销该用户全部活跃会话**，防自我禁用/降权）。
+    - 新增注册门禁 `ALLOW_SIGNUP` 与 `SIGNUP_INVITE_CODE`（首个账号始终允许并自动成为管理员）。
+  - **移动端与 Web 认证及动态地址切换（`apps/mobile/`）**：
+    - 新增 `auth-storage.ts` / `auth-storage.web.ts` 持久化 `token` 与自定义 `apiUrl`（启动自动调用 `/api/auth/me` 恢复会话，退出调 `DELETE /api/session`）。
+    - `api.ts` 支持运行时 `setApiUrl()` / `getApiUrl()`（`eval-lab.tsx` 与 `screens.tsx` 同步切换）。
+    - 新增 `auth-screen.tsx`（`登录 / 注册 / 访问密钥` 三页签 + 可折叠 **`服务器地址`** 配置与在线状态探针）。
+    - `settings-modal.tsx` 新增 `Account`（`账户`）页签：个人信息、修改密码、以及管理员专属账号列表（新建、禁用/启用、设管理员/普通用户、重置密码）；`zh-CN.ts` 补齐全部译文（无重复键）。
+  - **iPhone / TrollStore 准备**：
+    - `apps/mobile/app.json` 增加 `ios.infoPlist.NSAppTransportSecurity`（允许局域网/Tailscale HTTP 访问）。
+    - 新增 `.github/workflows/build-ios-ipa.yml`（手动触发 `workflow_dispatch`，`macos-latest` 导出无签名 `CapyMate-unsigned.ipa` 供 TrollStore 安装；**尚未推送到 GitHub、尚未在 macOS runner 实际跑过**）。
+- **验证证据**：
+  - `biome check`：**0 报错 0 警告**；根项目 `tsc --noEmit`：**0 报错**；移动端 `tsc --noEmit`：**0 报错**。
+  - 测试：`tests/multi-user-auth.test.ts`（2/2，覆盖并发首位管理员、租户隔离、重复用户名 409、非管理员 403、禁用即刻吊销会话、邀请码门禁、重置/改密与旧 `/api/session` 兼容）+ `apps/mobile/test/i18n.test.ts`（6/6）+ 前次同轮 `agent-api` / `config`（25/25）= **33 / 33 全部通过**。
+- **下一步**：推送本地提交到 GitHub 后可手动触发 `Build Unsigned iOS IPA (TrollStore)` 验证 `.ipa` 打包，或将 `192.168.5.7` 线上容器升级至含多用户账号的新版本。本轮完成并释放负责人。
+
+## 前一里程碑：S2b `TaskWorker` 与 `maintenance` 自适应退避（兼容 Neon Scale-to-Zero）
 
 - 基于 `7003e41` 消除 1 秒固定轮询和 60 秒维护循环对托管 PostgreSQL（Neon）免费计算小时额度的消耗：
   - **`apps/server/src/engine/worker.ts`**：以单 `setTimeout` 调度替换固定 `setInterval(..., 1000)`，新增 `idlePollMs`、`wake({ resetBackoff })` 与只读 `currentDelayMs`。空闲时指数退避（`1s → 2s → 4s → ... → idlePollMs`）；存在未来 `scheduled` / `running` 租约 / `waiting_approval` 过期时间时精准休眠至最近到期点（上限 `idlePollMs`）；任务完成立即续检一次队列防止积压饥饿。

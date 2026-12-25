@@ -38,7 +38,9 @@ import {
   IdeasScreen,
 } from "./src/agent-ui";
 import { AgentWorkspaceProvider, useAgentWorkspace } from "./src/agent-workspace";
-import { API_URL, createSession, FuseApi } from "./src/api";
+import { API_URL, FuseApi, fetchMe, getApiUrl, setApiUrl } from "./src/api";
+import { AuthScreen } from "./src/auth-screen";
+import { readAuthPrefs, writeAuthPrefs } from "./src/auth-storage";
 import { ChatScreen, WorkspaceTools } from "./src/chat";
 import { ChatClientProvider } from "./src/chat-client";
 import { CompanionPanel, type PersonaEditKind, PersonaEditorModal } from "./src/companion-panel";
@@ -55,7 +57,7 @@ import { SettingsModal } from "./src/settings-modal";
 import { SpacesScreen } from "./src/spaces";
 import { useTheme } from "./src/theme";
 import { ThreadsProvider, ThreadsSheet, useFuseThread } from "./src/threads";
-import { Button, Card, colors, ErrorNotice, Field, IconButton, Mascot, s } from "./src/ui";
+import { Button, colors, ErrorNotice, IconButton, Mascot, s } from "./src/ui";
 import { type Detail, useWorkspace, WorkspaceContext } from "./src/workspace";
 
 function RailIconButton({
@@ -189,76 +191,86 @@ export default function App() {
     }
   }, [language]);
   const [token, setToken] = useState("");
-  const [accessKey, setAccessKey] = useState("");
+  const [activeApiUrl, setActiveApiUrl] = useState(API_URL);
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState("");
-  const connect = useCallback(async (key?: string) => {
-    setBusy(true);
-    setError("");
-    try {
-      const session = await createSession(key);
-      setToken(session.token);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setBusy(false);
-    }
-  }, []);
   useEffect(() => {
-    void connect();
-  }, [connect]);
+    let alive = true;
+    void (async () => {
+      try {
+        const prefs = await readAuthPrefs();
+        const url = prefs.apiUrl ? setApiUrl(prefs.apiUrl) : getApiUrl();
+        if (alive) setActiveApiUrl(url);
+        if (prefs.token) {
+          try {
+            await fetchMe(prefs.token);
+            if (alive) setToken(prefs.token);
+          } catch {
+            await writeAuthPrefs({ apiUrl: prefs.apiUrl });
+            if (alive) setError("Session expired. Sign in again.");
+          }
+        }
+      } finally {
+        if (alive) setBusy(false);
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, []);
+  const handleAuthenticated = useCallback(async (nextToken: string) => {
+    setError("");
+    setToken(nextToken);
+    const prefs = await readAuthPrefs();
+    await writeAuthPrefs({ ...prefs, token: nextToken });
+  }, []);
+  const handleServerUrlChange = useCallback(async (nextUrl: string) => {
+    const normalized = setApiUrl(nextUrl);
+    setActiveApiUrl(normalized);
+    const prefs = await readAuthPrefs();
+    await writeAuthPrefs({ ...prefs, apiUrl: normalized });
+  }, []);
+  const handleSignOut = useCallback(() => {
+    const current = token;
+    setToken("");
+    void (async () => {
+      if (current) {
+        await fetch(`${getApiUrl()}/api/session`, {
+          method: "DELETE",
+          headers: { Authorization: `Bearer ${current}` },
+        }).catch(() => undefined);
+      }
+      const prefs = await readAuthPrefs();
+      await writeAuthPrefs({ apiUrl: prefs.apiUrl });
+    })();
+  }, [token]);
   return (
     <SafeAreaProvider>
       <StatusBar style="dark" />
-      {token ? (
-        <ChatClientProvider apiUrl={API_URL} token={token}>
-          <WorkspaceApp token={token} onSignOut={() => setToken("")} />
-        </ChatClientProvider>
-      ) : (
+      {busy ? (
         <SafeAreaView
           style={{
             flex: 1,
             backgroundColor: colors.canvas,
             justifyContent: "center",
             alignItems: "center",
-            padding: 24,
+            gap: 16,
           }}
         >
-          <View style={{ width: "100%", maxWidth: 420, gap: 22, alignItems: "center" }}>
-            <Mascot size={72} />
-            <Text
-              style={{ fontSize: 32, color: colors.text, letterSpacing: -1, fontWeight: "500" }}
-            >
-              {t("Welcome to CapyMate.")}
-            </Text>
-            <Text style={[s.muted, { textAlign: "center" }]}>
-              {t("A little room for your day.")}
-            </Text>
-            {busy ? (
-              <ActivityIndicator color={colors.blueDark} />
-            ) : (
-              <Card style={{ width: "100%" }}>
-                <ErrorNotice error={error} />
-                <Field
-                  label={t("Workspace access key")}
-                  value={accessKey}
-                  onChangeText={setAccessKey}
-                  secureTextEntry
-                  placeholder={t("Required for a live workspace")}
-                />
-                <Button primary onPress={() => void connect(accessKey || undefined)}>
-                  {t("Open workspace")}
-                </Button>
-                <Text style={[s.small, { marginTop: 15 }]}>
-                  {t(
-                    "Local workspaces open without a key. Make sure your CapyMate server is running at{0}{1}.",
-                    { "0": " ", "1": API_URL },
-                  )}
-                </Text>
-              </Card>
-            )}
-          </View>
+          <Mascot size={64} />
+          <ActivityIndicator color={colors.blueDark} />
         </SafeAreaView>
+      ) : token ? (
+        <ChatClientProvider apiUrl={activeApiUrl} token={token}>
+          <WorkspaceApp token={token} onSignOut={handleSignOut} />
+        </ChatClientProvider>
+      ) : (
+        <AuthScreen
+          initialApiUrl={activeApiUrl}
+          initialError={error}
+          onServerUrlChange={handleServerUrlChange}
+          onAuthenticated={handleAuthenticated}
+        />
       )}
     </SafeAreaProvider>
   );

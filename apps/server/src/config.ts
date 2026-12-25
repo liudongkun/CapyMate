@@ -38,6 +38,8 @@ export interface Config {
   redisUrl?: string;
   accessKey?: string;
   encryptionKey?: string;
+  allowSignup?: boolean;
+  signupInviteCode?: string;
   model?: string;
   jevMode?: "off" | "sample" | "live";
   typesafeApiKey?: string;
@@ -162,6 +164,8 @@ export function readConfig(): Config {
     redisUrl: process.env.REDIS_URL?.trim() || undefined,
     accessKey: accessKeyFromEnv(),
     encryptionKey: process.env.TOKEN_ENCRYPTION_KEY,
+    allowSignup: process.env.ALLOW_SIGNUP !== "false",
+    signupInviteCode: process.env.SIGNUP_INVITE_CODE?.trim() || undefined,
     model: process.env.MODEL,
     jevMode,
     typesafeApiKey,

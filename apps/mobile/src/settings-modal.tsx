@@ -12,6 +12,7 @@ import {
   Plug,
   Settings,
   Sun,
+  Users,
   X,
 } from "lucide-react-native";
 import { useEffect, useState } from "react";
@@ -19,6 +20,7 @@ import { Linking, Modal, Platform, Pressable, ScrollView, Text, View } from "rea
 import type { PermissionTier } from "../../../packages/domain/src/governance";
 import type { WikiOverview } from "../../../packages/domain/src/wiki";
 import { useAgentWorkspace } from "./agent-workspace";
+import { type AuthIdentity, type AuthUser, getApiUrl } from "./api";
 import { setLanguage, t, useLanguage } from "./i18n";
 import { ConnectionsScreen } from "./screens";
 import { ACCENT_OPTIONS, setAccentId, setThemeMode, type ThemeMode, useTheme } from "./theme";
@@ -27,6 +29,7 @@ import { useWorkspace } from "./workspace";
 
 export type SettingsTab =
   | "general"
+  | "account"
   | "browser"
   | "connectors"
   | "permissions"
@@ -41,6 +44,7 @@ const menuItems: Array<{
   icon: typeof Settings;
 }> = [
   { id: "general", label: "General", icon: Settings },
+  { id: "account", label: "Account", icon: Users },
   { id: "browser", label: "Browser", icon: Globe },
   { id: "connectors", label: "Connectors", icon: Plug },
   { id: "permissions", label: "Permissions", icon: Hand },
@@ -86,6 +90,15 @@ export function SettingsModal({
     total: number;
     byTier: Record<PermissionTier, string[]>;
   } | null>(null);
+  const [me, setMe] = useState<AuthIdentity | null>(null);
+  const [users, setUsers] = useState<AuthUser[]>([]);
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [newUsername, setNewUsername] = useState("");
+  const [newDisplayName, setNewDisplayName] = useState("");
+  const [newUserPassword, setNewUserPassword] = useState("");
+  const [resetUser, setResetUser] = useState<string | null>(null);
+  const [resetPassword, setResetPassword] = useState("");
 
   useEffect(() => {
     if (visible) {
@@ -147,8 +160,85 @@ export function SettingsModal({
         )
         .then(setPolicySummary)
         .catch(() => setPolicySummary(null));
+    } else if (tab === "account") {
+      void api
+        .request<AuthIdentity>("/api/auth/me")
+        .then(async (identity) => {
+          setMe(identity);
+          if (identity.role === "admin") {
+            const res = await api
+              .request<{ users: AuthUser[] }>("/api/admin/users")
+              .catch(() => ({ users: [] }));
+            setUsers(res.users);
+          } else {
+            setUsers([]);
+          }
+        })
+        .catch((e) => setError(e instanceof Error ? e.message : String(e)));
     }
   }, [api, tab, visible]);
+
+  async function reloadUsers() {
+    const res = await api.request<{ users: AuthUser[] }>("/api/admin/users");
+    setUsers(res.users);
+  }
+
+  async function submitPasswordChange() {
+    setBusy(true);
+    setError("");
+    try {
+      await api.request("/api/auth/change-password", { currentPassword, newPassword });
+      setCurrentPassword("");
+      setNewPassword("");
+      notify(t("Password updated."));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function createManagedUser() {
+    setBusy(true);
+    setError("");
+    try {
+      await api.request("/api/admin/users", {
+        username: newUsername.trim(),
+        displayName: newDisplayName.trim() || undefined,
+        password: newUserPassword,
+      });
+      setNewUsername("");
+      setNewDisplayName("");
+      setNewUserPassword("");
+      await reloadUsers();
+      notify(t("Account created."));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function patchManagedUser(
+    username: string,
+    patch: { status?: "active" | "disabled"; role?: "admin" | "user"; password?: string },
+  ) {
+    setBusy(true);
+    setError("");
+    try {
+      await api.request(`/api/admin/users/${encodeURIComponent(username)}`, patch, "PATCH");
+      if (patch.password !== undefined) {
+        setResetUser(null);
+        setResetPassword("");
+      }
+      await reloadUsers();
+      notify(t("Account updated."));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function saveIdentity() {
     setBusy(true);
@@ -765,6 +855,208 @@ export function SettingsModal({
                       {t("Inspect memory budget")}
                     </Button>
                   </View>
+                </View>
+              )}
+
+              {tab === "account" && (
+                <View style={{ gap: 14 }}>
+                  <View
+                    style={{
+                      backgroundColor: theme.subtle,
+                      borderRadius: 16,
+                      padding: 18,
+                      gap: 6,
+                    }}
+                  >
+                    <Text style={{ fontSize: 15, fontWeight: "700", color: theme.text }}>
+                      {me?.displayName || "—"}
+                    </Text>
+                    <Text style={[s.small, { color: theme.muted }]}>
+                      @{me?.username || "—"} · {t(me?.role === "admin" ? "Admin" : "User")} ·{" "}
+                      {getApiUrl()}
+                    </Text>
+                  </View>
+
+                  {me && me.owner !== "local-user" && (
+                    <View
+                      style={{
+                        backgroundColor: theme.subtle,
+                        borderRadius: 16,
+                        padding: 18,
+                        gap: 8,
+                      }}
+                    >
+                      <Text style={{ fontSize: 14, fontWeight: "600", color: theme.text }}>
+                        {t("Change password")}
+                      </Text>
+                      <Field
+                        label={t("Current password")}
+                        value={currentPassword}
+                        onChangeText={setCurrentPassword}
+                        secureTextEntry
+                      />
+                      <Field
+                        label={t("New password")}
+                        value={newPassword}
+                        onChangeText={setNewPassword}
+                        secureTextEntry
+                        placeholder={t("At least 8 characters")}
+                      />
+                      <Button
+                        small
+                        primary
+                        disabled={busy || !currentPassword || newPassword.length < 8}
+                        onPress={() => void submitPasswordChange()}
+                        style={{ alignSelf: "flex-start" }}
+                      >
+                        {t("Update password")}
+                      </Button>
+                    </View>
+                  )}
+
+                  {me?.role === "admin" && (
+                    <>
+                      <View
+                        style={{
+                          backgroundColor: theme.subtle,
+                          borderRadius: 16,
+                          padding: 18,
+                          gap: 8,
+                        }}
+                      >
+                        <Text style={{ fontSize: 14, fontWeight: "600", color: theme.text }}>
+                          {t("Create user")}
+                        </Text>
+                        <Field
+                          label={t("Username")}
+                          value={newUsername}
+                          onChangeText={setNewUsername}
+                          autoCapitalize="none"
+                          autoCorrect={false}
+                        />
+                        <Field
+                          label={t("Display name")}
+                          value={newDisplayName}
+                          onChangeText={setNewDisplayName}
+                        />
+                        <Field
+                          label={t("Password")}
+                          value={newUserPassword}
+                          onChangeText={setNewUserPassword}
+                          secureTextEntry
+                          placeholder={t("At least 8 characters")}
+                        />
+                        <Button
+                          small
+                          primary
+                          disabled={
+                            busy || newUsername.trim().length < 3 || newUserPassword.length < 8
+                          }
+                          onPress={() => void createManagedUser()}
+                          style={{ alignSelf: "flex-start" }}
+                        >
+                          {t("Create account")}
+                        </Button>
+                      </View>
+
+                      <View
+                        style={{
+                          backgroundColor: theme.subtle,
+                          borderRadius: 16,
+                          padding: 18,
+                          gap: 10,
+                        }}
+                      >
+                        <Text style={{ fontSize: 14, fontWeight: "600", color: theme.text }}>
+                          {t("Accounts ({0})", { 0: users.length })}
+                        </Text>
+                        {users.length === 0 ? (
+                          <Text style={s.small}>{t("No registered users yet.")}</Text>
+                        ) : (
+                          users.map((u) => (
+                            <View
+                              key={u.userId}
+                              style={{
+                                borderTopWidth: 1,
+                                borderTopColor: theme.line,
+                                paddingTop: 10,
+                                gap: 8,
+                              }}
+                            >
+                              <View style={s.between}>
+                                <View style={{ gap: 2 }}>
+                                  <Text
+                                    style={{ fontSize: 13.5, fontWeight: "600", color: theme.text }}
+                                  >
+                                    {u.displayName} (@{u.username})
+                                  </Text>
+                                  <Text style={[s.small, { color: theme.muted }]}>
+                                    {t(u.role === "admin" ? "Admin" : "User")} ·{" "}
+                                    {t(u.status === "active" ? "Active" : "Disabled")}
+                                  </Text>
+                                </View>
+                                <View style={[s.row, { gap: 6, flexWrap: "wrap" }]}>
+                                  <Button
+                                    small
+                                    disabled={busy || u.userId === me.owner}
+                                    onPress={() =>
+                                      void patchManagedUser(u.username, {
+                                        status: u.status === "active" ? "disabled" : "active",
+                                      })
+                                    }
+                                  >
+                                    {t(u.status === "active" ? "Disable" : "Enable")}
+                                  </Button>
+                                  <Button
+                                    small
+                                    disabled={busy || u.userId === me.owner}
+                                    onPress={() =>
+                                      void patchManagedUser(u.username, {
+                                        role: u.role === "admin" ? "user" : "admin",
+                                      })
+                                    }
+                                  >
+                                    {t(u.role === "admin" ? "Set user" : "Set admin")}
+                                  </Button>
+                                  <Button
+                                    small
+                                    onPress={() => {
+                                      setResetUser(resetUser === u.username ? null : u.username);
+                                      setResetPassword("");
+                                    }}
+                                  >
+                                    {t("Reset password")}
+                                  </Button>
+                                </View>
+                              </View>
+                              {resetUser === u.username && (
+                                <View style={[s.row, { gap: 8 }]}>
+                                  <View style={{ flex: 1 }}>
+                                    <Field
+                                      label={t("New password")}
+                                      value={resetPassword}
+                                      onChangeText={setResetPassword}
+                                      secureTextEntry
+                                    />
+                                  </View>
+                                  <Button
+                                    small
+                                    primary
+                                    disabled={busy || resetPassword.length < 8}
+                                    onPress={() =>
+                                      void patchManagedUser(u.username, { password: resetPassword })
+                                    }
+                                  >
+                                    {t("Save")}
+                                  </Button>
+                                </View>
+                              )}
+                            </View>
+                          ))
+                        )}
+                      </View>
+                    </>
+                  )}
                 </View>
               )}
 

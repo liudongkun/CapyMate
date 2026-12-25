@@ -7,7 +7,16 @@
     "orientation": "default",
     "userInterfaceStyle": "light",
     "newArchEnabled": true,
-    "ios": { "supportsTablet": true, "bundleIdentifier": "app.openfuse.mobile" },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "app.openfuse.mobile",
+      "infoPlist": {
+        "NSAppTransportSecurity": {
+          "NSAllowsArbitraryLoads": true,
+          "NSAllowsLocalNetworking": true
+        }
+      }
+    },
     "android": { "package": "app.openfuse.mobile" },
     "web": { "bundler": "metro", "name": "CapyMate — your calm AI buddy & butler" },
     "plugins": [
