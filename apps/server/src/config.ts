@@ -51,6 +51,9 @@ export interface Config {
   workerUrl?: string;
   workerToken?: string;
   taskWorkerEnabled?: boolean;
+  taskWorkerPollMs?: number;
+  taskWorkerIdleMs?: number;
+  maintenanceIntervalMs?: number;
   webSearchEnabled?: boolean;
   computerEnabled?: boolean;
   computerImage?: string;
@@ -107,6 +110,16 @@ export function accessKeyFromEnv(env: Record<string, string | undefined> = proce
 // writes never re-fire here: they are dispatched outside the model loop through
 // reviewed, idempotency-keyed actions.
 export const MODEL_MAX_RETRIES = 2;
+function positiveIntEnv(name: string, fallback: number): number {
+  const raw = process.env[name]?.trim();
+  if (!raw) return fallback;
+  const parsed = Number(raw);
+  if (!Number.isInteger(parsed) || parsed <= 0) {
+    throw new Error(`${name} must be a positive integer`);
+  }
+  return parsed;
+}
+
 export function readConfig(): Config {
   const mode = process.env.WORKSPACE_MODE ?? "sample";
   if (mode !== "sample" && mode !== "live")
@@ -162,6 +175,17 @@ export function readConfig(): Config {
     workerUrl: browserWorkerUrl(process.env.BROWSER_WORKER_URL),
     workerToken: process.env.WORKER_TOKEN,
     taskWorkerEnabled: process.env.TASK_WORKER_ENABLED !== "false",
+    taskWorkerPollMs: positiveIntEnv("TASK_WORKER_POLL_MS", 1_000),
+    // Scale-to-zero friendly defaults for managed Postgres (e.g. Neon): idle polls drop
+    // to 30 min (~30 CU-h/mo at 0.25 CU vs 180 CU-h/mo at 1s), while in-process wakes stay instant.
+    taskWorkerIdleMs: positiveIntEnv(
+      "TASK_WORKER_IDLE_MS",
+      process.env.DATABASE_URL?.trim() ? 1_800_000 : 1_000,
+    ),
+    maintenanceIntervalMs: positiveIntEnv(
+      "MAINTENANCE_INTERVAL_MS",
+      process.env.DATABASE_URL?.trim() ? 1_800_000 : 60_000,
+    ),
     webSearchEnabled: process.env.WEB_SEARCH_ENABLED !== "false",
     computerEnabled: process.env.COMPUTER_ENABLED === "true",
     computerImage: process.env.COMPUTER_IMAGE,

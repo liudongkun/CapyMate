@@ -2,7 +2,18 @@
 
 最近核对日期为 2026-12-25，核对者 Antigravity。本文件用于多 Agent 与用户轮流接手，每完成一个可验证步骤后更新。
 
-## 最新交接：S2 托管 PostgreSQL（Neon）+ Redis（Upstash）零依赖接入与加固
+## 最新交接：S2b `TaskWorker` 与 `maintenance` 自适应退避（兼容 Neon Scale-to-Zero）
+
+- 基于 `7003e41` 消除 1 秒固定轮询和 60 秒维护循环对托管 PostgreSQL（Neon）免费计算小时额度的消耗：
+  - **`apps/server/src/engine/worker.ts`**：以单 `setTimeout` 调度替换固定 `setInterval(..., 1000)`，新增 `idlePollMs`、`wake({ resetBackoff })` 与只读 `currentDelayMs`。空闲时指数退避（`1s → 2s → 4s → ... → idlePollMs`）；存在未来 `scheduled` / `running` 租约 / `waiting_approval` 过期时间时精准休眠至最近到期点（上限 `idlePollMs`）；任务完成立即续检一次队列防止积压饥饿。
+  - **`apps/server/src/config.ts`、`.env.example`、`.env.docker.example`**：新增 `TASK_WORKER_POLL_MS`、`TASK_WORKER_IDLE_MS`、`MAINTENANCE_INTERVAL_MS` 正整数校验配置。设置 `DATABASE_URL` 时空闲轮询与维护间隔默认自动切至 **`1,800,000 ms`（30 分钟）**（按 Neon 5 分钟自动休眠、`0.25 CU` 估算：`720 × (5/30) × 0.25 ≈ 30 CU-h/月`，较原先 `180 CU-h/月` 降 **83%**）；未设 `DATABASE_URL` 的本地 PGlite 保持 **`1s / 60s`**。
+  - **`apps/server/src/engine/service.ts` & `apps/server/src/app.ts`**：在 `createTask`、`control(resume/retry)`、`answer`、`trackInterviewMail`、`activateMonitor`、`controlMonitor` 及 `POST /api/actions/:id/decide` 接入 **`worker.wake()`**（本进程 **0 ms** 即时唤醒）；`maintain()` 结束后调用 **`worker.wake({ resetBackoff: false })`** 仅趁库已热检查一次、不重置空闲退避。
+- **验证证据**：
+  - `biome check`：**0 报错**；`tsc --noEmit`（根项目）：**0 报错**。
+  - 测试 `tests/engine.test.ts`（11/11，含指数退避、`poke` 不重置、`wake` 即时唤醒与定时精准休眠）+ `config` / `proactive` / `agent-api` / `workflows`（45/45）共 **56 / 56 全部通过**。
+- **备注与下一步**：本轮改动仅在本地提交，实验室 `192.168.5.7` 线上容器仍运行旧版 `b986507` + PGlite；后续按用户指示决定何时部署云端或推送远端。本轮完成并释放负责人。
+
+## 前一里程碑：S2 托管 PostgreSQL（Neon）+ Redis（Upstash）零依赖接入与加固
 
 - 基于 `64d1557`（本地领先 `origin/liudongkun/seahare` 6 笔，未推送）完成 **`S2`** 代码接入与并发边界加固：
   - **零依赖 RESP2 客户端（`apps/server/src/redis.ts`）**：基于 `node:net` / `node:tls` 实现，兼容本地 `redis://` 与 Upstash `rediss://` TLS；含 `AUTH`/`SELECT`、鉴权失败关闭 socket、`close()` 清理 pending 定时器、Lua CAS `releaseLock(key, token)`（防超时后误删他实例锁）、Lua 原子 `incrWithWindow(key, windowMs)`（1 条 Redis 命令兼顾原子 TTL 与节省 Upstash 50 万/月免费额度）、独立 socket 懒订阅 `SUBSCRIBE`/`PUBLISH`。

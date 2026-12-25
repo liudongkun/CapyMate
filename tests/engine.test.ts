@@ -242,3 +242,68 @@ test("a failed run record does not leave the task stuck in the worker", async ()
     await db.close();
   }
 });
+
+test("idle worker backs off exponentially, keeps backoff on poke, and wakes immediately for queued work", async () => {
+  const db = await createStore();
+  let calls = 0;
+  const worker = new TaskWorker(
+    db,
+    async () => {
+      calls++;
+      return { status: "succeeded" };
+    },
+    { pollMs: 500, idlePollMs: 2_000 },
+  );
+  try {
+    worker.start();
+    const waitUntil = async (fn: () => boolean, timeoutMs = 1_500) => {
+      const start = Date.now();
+      while (!fn()) {
+        if (Date.now() - start > timeoutMs) throw new Error("Timed out waiting for worker state");
+        await new Promise((r) => setTimeout(r, 15));
+      }
+    };
+    await waitUntil(() => worker.currentDelayMs === 500);
+    await worker.tick();
+    assert.equal(worker.currentDelayMs, 1_000);
+    await worker.tick();
+    assert.equal(worker.currentDelayMs, 2_000);
+
+    // Maintenance poke checks once without resetting idle backoff.
+    worker.wake({ resetBackoff: false });
+    await new Promise((r) => setTimeout(r, 40));
+    assert.equal(worker.currentDelayMs, 2_000);
+
+    // Newly queued work wakes immediately and resets delay back to pollMs after the follow-up tick.
+    await db.put("owner", "tasks", task("wake-task"));
+    worker.wake();
+    await waitUntil(() => calls === 1 && worker.currentDelayMs === 500);
+    assert.equal(worker.currentDelayMs, 500);
+  } finally {
+    await worker.stop();
+    await db.close();
+  }
+});
+
+test("idle worker sleeps until the next scheduled task instead of polling every second", async () => {
+  const db = await createStore();
+  const baseNow = Date.parse("2026-12-25T08:00:00.000Z");
+  const worker = new TaskWorker(db, async () => ({ status: "succeeded" }), {
+    now: () => baseNow,
+    pollMs: 1_000,
+    idlePollMs: 1_800_000,
+  });
+  try {
+    await db.put("owner", "tasks", {
+      ...task("future"),
+      status: "scheduled",
+      nextRunAt: new Date(baseNow + 12_000).toISOString(),
+    });
+    worker.start();
+    await new Promise((r) => setTimeout(r, 40));
+    assert.equal(worker.currentDelayMs, 12_000);
+  } finally {
+    await worker.stop();
+    await db.close();
+  }
+});

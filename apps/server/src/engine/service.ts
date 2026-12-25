@@ -96,6 +96,8 @@ export class AgentService {
     this.persona = new PersonaService(db, config);
     this.threads = new ThreadService(db);
     this.worker = new TaskWorker(db, (owner, task, context) => this.execute(owner, task, context), {
+      pollMs: config.taskWorkerPollMs,
+      idlePollMs: config.taskWorkerIdleMs,
       settled: (owner, task) => this.publishOutcome(owner, task),
     });
   }
@@ -105,7 +107,7 @@ export class AgentService {
     void this.maintain().catch((error) => backgroundFailure("initial maintenance", error));
     this.maintenance = setInterval(() => {
       void this.maintain().catch((error) => backgroundFailure("maintenance", error));
-    }, 60000);
+    }, this.config.maintenanceIntervalMs ?? 60000);
   }
   async trackInterviewMail(owner: string) {
     const connection = await this.interviews.connection(owner);
@@ -119,7 +121,7 @@ export class AgentService {
       },
       `interviews:${connection.id}`,
     );
-    if (["scheduled", "paused", "cancelled", "failed"].includes(task.status))
+    if (["scheduled", "paused", "cancelled", "failed"].includes(task.status)) {
       await this.db.compareAndSwap(
         owner,
         "tasks",
@@ -127,6 +129,8 @@ export class AgentService {
         { status: task.status, leaseId: task.leaseId ?? null },
         { status: "queued", error: null, question: null, nextRunAt: null },
       );
+      this.worker.wake();
+    }
     return this.getTask(owner, task.id);
   }
   async stop() {
@@ -179,6 +183,8 @@ export class AgentService {
       }
     } finally {
       this.refreshing = false;
+      // Poke once without resetting idle backoff so managed Postgres can still scale to zero.
+      this.worker.wake({ resetBackoff: false });
     }
   }
   async ensure(owner: string) {
@@ -321,7 +327,9 @@ export class AgentService {
     };
     await this.ensure(owner);
     await this.db.insertIfAbsent(owner, "tasks", task);
-    return (await this.db.get<AgentTask>(owner, "tasks", id)) ?? task;
+    const saved = (await this.db.get<AgentTask>(owner, "tasks", id)) ?? task;
+    if (saved.status === "queued") this.worker.wake();
+    return saved;
   }
   async control(owner: string, id: string, action: "pause" | "resume" | "cancel" | "retry") {
     const task = await this.getTask(owner, id);
@@ -409,6 +417,7 @@ export class AgentService {
       title: `Task ${status}`,
       detail: "Changed by you",
     });
+    if (status === "queued" || status === "waiting_approval") this.worker.wake();
     return updated;
   }
   async answer(
@@ -440,6 +449,7 @@ export class AgentService {
       },
     );
     if (!next) throw new AppError("Task changed; refresh and try again", 409);
+    this.worker.wake();
     return next;
   }
   async createGoal(owner: string, raw: unknown, id?: string) {
@@ -516,8 +526,8 @@ export class AgentService {
     if (monitor.status !== "active") return null;
     const task = await this.getTask(owner, monitor.taskId);
     if (task.status !== "paused") return null;
-    if (task.state.resumingMonitor)
-      return this.db.compareAndSwap(
+    if (task.state.resumingMonitor) {
+      const resumed = await this.db.compareAndSwap(
         owner,
         "tasks",
         task.id,
@@ -531,8 +541,11 @@ export class AgentService {
           state: { ...task.state, resumingMonitor: false, failures: 0, notice: null },
         },
       );
+      if (resumed) this.worker.wake();
+      return resumed;
+    }
     if (!task.state.initializingMonitor) return null;
-    return this.db.compareAndSwap(
+    const initialized = await this.db.compareAndSwap(
       owner,
       "tasks",
       task.id,
@@ -542,6 +555,8 @@ export class AgentService {
         state: { ...task.state, initializingMonitor: false },
       },
     );
+    if (initialized) this.worker.wake();
+    return initialized;
   }
   async controlMonitor(owner: string, id: string, action: "pause" | "resume" | "stop" | "check") {
     const monitor = await this.db.get<Monitor>(owner, "monitors", id);
@@ -632,7 +647,10 @@ export class AgentService {
           state: { ...task.state, failures: 0, notice: null },
         },
       );
-      if (queued) return saved;
+      if (queued) {
+        this.worker.wake();
+        return saved;
+      }
     }
     throw new AppError("The watch changed while updating. Try again.", 409);
   }

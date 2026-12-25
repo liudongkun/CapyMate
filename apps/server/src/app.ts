@@ -257,9 +257,14 @@ export async function createApp(
     const body = z
       .object({ hash: z.string(), decision: z.enum(["approve", "deny"]) })
       .parse(await c.req.json());
-    return c.json(
-      await actions.decide(c.get("owner"), c.req.param("id"), body.hash, body.decision),
+    const result = await actions.decide(
+      c.get("owner"),
+      c.req.param("id"),
+      body.hash,
+      body.decision,
     );
+    agent.worker.wake();
+    return c.json(result);
   });
   app.post("/api/actions/:id/reconcile", async (c) =>
     c.json(await actions.reconcile(c.get("owner"), c.req.param("id"))),

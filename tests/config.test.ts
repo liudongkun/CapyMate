@@ -148,3 +148,28 @@ test("installs from before the rename keep their access key and data directory",
   await mkdir(join(root, ".openfuse"));
   assert.equal(defaultDataDir(root), ".openfuse");
 });
+
+test("task worker idle and maintenance defaults adapt to managed Postgres", (t) => {
+  const previous = { ...process.env };
+  t.after(() => {
+    process.env = previous;
+  });
+  delete process.env.TASK_WORKER_POLL_MS;
+  delete process.env.TASK_WORKER_IDLE_MS;
+  delete process.env.MAINTENANCE_INTERVAL_MS;
+  delete process.env.DATABASE_URL;
+
+  const embedded = readConfig();
+  assert.equal(embedded.taskWorkerPollMs, 1_000);
+  assert.equal(embedded.taskWorkerIdleMs, 1_000);
+  assert.equal(embedded.maintenanceIntervalMs, 60_000);
+
+  process.env.DATABASE_URL = "postgres://example.invalid:5432/db";
+  const managed = readConfig();
+  assert.equal(managed.taskWorkerPollMs, 1_000);
+  assert.equal(managed.taskWorkerIdleMs, 1_800_000);
+  assert.equal(managed.maintenanceIntervalMs, 1_800_000);
+
+  process.env.TASK_WORKER_IDLE_MS = "0";
+  assert.throws(() => readConfig(), /TASK_WORKER_IDLE_MS/);
+});
