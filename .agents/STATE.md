@@ -8,16 +8,14 @@
   - **零依赖 RESP2 客户端（`apps/server/src/redis.ts`）**：基于 `node:net` / `node:tls` 实现，兼容本地 `redis://` 与 Upstash `rediss://` TLS；含 `AUTH`/`SELECT`、鉴权失败关闭 socket、`close()` 清理 pending 定时器、Lua CAS `releaseLock(key, token)`（防超时后误删他实例锁）、Lua 原子 `incrWithWindow(key, windowMs)`（1 条 Redis 命令兼顾原子 TTL 与节省 Upstash 50 万/月免费额度）、独立 socket 懒订阅 `SUBSCRIBE`/`PUBLISH`。
   - **Neon Serverless PG 适配（`apps/server/src/db.ts`）**：`createPool()` 对 `*.neon.tech` 或 `sslmode=require|verify-full|verify-ca` 自动启用 `ssl: { rejectUnauthorized: true }`，调优 `max: 5`、`connectionTimeoutMillis: 15_000`、`idleTimeoutMillis: 30_000`。
   - **运行时与健康检查（`config.ts`、`rate-limit.ts`、`agent.ts`、`app.ts`、`.env.docker.example`）**：`REDIS_URL`/`DATABASE_URL` 去空白解析；`rateLimit` 优先走 Redis Lua 原子计数并在异常时平滑降级内存桶；`createLocalChatRuntime` 接入 `tryAcquire`（`SET capymate:lock:thread:<key> <runId> EX 180 NX`）与 `releaseLock`（持有 token 才删锁）及 `capymate:stop` Pub/Sub 跨实例停止广播；`GET /api/health` 新增非敏感字段 `database: "postgres" | "pglite"` 与 `redisConfigured: boolean`。**不轮询 Redis**（`TaskWorker` 仍轮询 PostgreSQL），避免空耗 Upstash 免费额度。
-  - **云端冒烟校验脚本（`scripts/check-cloud-db.ts`）与单测（`tests/redis-and-pg.test.ts`）**：不回显任何连接串/密钥，仅打印延迟、PG 版本、`pgvectorAvailable`/`pgvectorInstalled`、`recordsCount` 与 Redis `PING`/`lockOk`/`roundTripOk`。
-- **验证证据**：
-  - `biome check`：**0 报错**（`redis.ts`、`agent.ts`、`check-cloud-db.ts`、`redis-and-pg.test.ts` 等全部通过）。
-  - `tsc --noEmit`（根项目）：**0 报错**。
-  - 单元测试 `tests/redis-and-pg.test.ts`（3/3，修复测试 Hono `onError` 与 Windows mock socket `ECONNRESET` 后全绿）+ `rate-limit` / `config` / `agent-api` / `persistence`（前次同轮 40/40 通过）= **43 / 43 全部通过**。
-  - `node --import tsx scripts/check-cloud-db.ts` 无 `.env` 时返回 `PG: SKIPPED` / `REDIS: SKIPPED`（`exit 0`）。
-- **待用户实网验收与下一步**：
-  1. 在 Neon SQL Editor 对 `neondb` 执行一次 `CREATE EXTENSION IF NOT EXISTS vector;`；
-  2. 在本地或服务器 `.env` 填入 `DATABASE_URL`（Neon Pooled 连接串，带 `sslmode=require`）与 `REDIS_URL`（Upstash `rediss://` TCP 连接串），**勿粘贴到 Git 或聊天**；
-  3. 执行 `node --import tsx scripts/check-cloud-db.ts` 验收延迟与联通性；如需切换 `192.168.5.7` 线上实例或推送本地 7 笔提交至 GitHub，再另行确认。
+  - **云端冒烟校验与迁移脚本（`scripts/check-cloud-db.ts`、`scripts/migrate-db.ts`、`package.json`）**：`db:migrate` 优先读取 `DIRECT_URL`（回退 `DATABASE_URL`）幂等执行 `CREATE EXTENSION IF NOT EXISTS vector;` 与 `records` 建表；`db:check` 分别测试 `DATABASE_URL` / `DIRECT_URL` 的 `SELECT 1` 与 `REDIS_URL` 的 TLS `PING` / CAS 锁 / Lua 限流，不回显任何连接串/密钥。
+- **验证证据（本地代码 + 实网 Neon/Upstash 验收，零凭据入库）**：
+  - `biome check`：**0 报错**；`tsc --noEmit`（根项目）：**0 报错**。
+  - 单元测试：`tests/redis-and-pg.test.ts` + `config` + `persistence` 共 **17 / 17 通过**（存在本地 `.env` 时仍全绿）；连同前次同轮 `rate-limit` / `agent-api` 共 **43 / 43** 覆盖。
+  - **实网 Neon（ap-southeast-1）迁移 `db:migrate`**：`source: DIRECT_URL`、`latencyMs: 7274`、**`pgvector 0.8.7` 已安装**、`records` 表已创建（`0` 行）。
+  - **实网联通 `db:check`**：`DATABASE_URL`（Pooled）与 `DIRECT_URL`（Direct）均 `PostgreSQL 18.7` / `SELECT 1: true`（冷连接含 TLS 握手 `3940 ms` / `3567 ms`，**热连接 `488 ms`**）；Upstash `REDIS_URL`（`tls: true`）`PING: PONG`（冷连接 `2263 ms`，**热连接 `477 ms`**），`lockOk / roundTripOk / casReleaseOk / luaRateLimitOk` 全部 `true`。
+  - `.gitignore` 第 5 行已包含 `.env`，本地 `.env` 未追踪未提交。
+- **下一步**：如需把 `192.168.5.7` 线上容器也切到 Neon + Upstash（并迁入现有 PGlite `records` / `SOUL.md` / `MEMORY.md` / Wiki），或推送本地提交至 GitHub，再另行确认。
 - 本轮完成并释放负责人。
 
 ## 前一里程碑：M2 `MEMORY.md` 20K 智能注入与待确认提案 + P3 主动简报直插主聊天
