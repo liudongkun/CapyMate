@@ -1,6 +1,7 @@
 import { getConnInfo } from "@hono/node-server/conninfo";
 import type { Context } from "hono";
 import { AppError } from "./errors.ts";
+import type { RedisClient } from "./redis.ts";
 
 interface RateLimitEntry {
   count: number;
@@ -72,9 +73,14 @@ function connectionAddress(c: Context): string | undefined {
 
 export function rateLimit(
   trustProxy: boolean,
-  options: RateLimitStoreOptions & { getAddress?: (c: Context) => string | undefined } = {},
+  options: RateLimitStoreOptions & {
+    getAddress?: (c: Context) => string | undefined;
+    redis?: RedisClient | null;
+  } = {},
 ) {
   const store = createRateLimitStore(options);
+  const windowMs = options.windowMs ?? 60_000;
+  const maxRequests = options.maxRequests ?? 120;
   const getAddress = options.getAddress ?? connectionAddress;
   return async (c: Context, next: () => Promise<void>) => {
     const key = resolveClientKey({
@@ -83,8 +89,19 @@ export function rateLimit(
       realIp: c.req.header("x-real-ip"),
       connectionAddress: getAddress(c),
     });
-    if (!store.take(key, Date.now()))
-      throw new AppError("Too many requests. Try again in a minute.", 429);
+    let allowed = true;
+    if (options.redis) {
+      try {
+        const count = await options.redis.incrWithWindow(`capymate:rl:${key}`, windowMs);
+        allowed = count <= maxRequests;
+      } catch {
+        // Degrade smoothly to local bucket limiter if Redis is transiently unreachable.
+        allowed = store.take(key, Date.now());
+      }
+    } else {
+      allowed = store.take(key, Date.now());
+    }
+    if (!allowed) throw new AppError("Too many requests. Try again in a minute.", 429);
     await next();
   };
 }

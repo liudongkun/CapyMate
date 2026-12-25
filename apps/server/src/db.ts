@@ -176,7 +176,16 @@ export class Store {
 
 /** Idle clients can be disconnected by a database restart; without a listener pg's `error` event crashes the process. */
 export function createPool(connectionString: string) {
-  const pool = new pg.Pool({ connectionString, max: 5 });
+  const requiresSsl =
+    /[?&]sslmode=(?:require|verify-full|verify-ca)\b/i.test(connectionString) ||
+    /\.neon\.tech\b/i.test(connectionString);
+  const pool = new pg.Pool({
+    connectionString,
+    max: 5,
+    connectionTimeoutMillis: 15_000,
+    idleTimeoutMillis: 30_000,
+    ...(requiresSsl ? { ssl: { rejectUnauthorized: true } } : {}),
+  });
   pool.on("error", (error) => backgroundFailure("postgres pool", error));
   return pool;
 }

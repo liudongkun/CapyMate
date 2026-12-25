@@ -42,6 +42,7 @@ import { localizationRoutes } from "./localization/routes.ts";
 import { personaRoutes } from "./persona/routes.ts";
 import { proactiveRoutes } from "./proactive/routes.ts";
 import { rateLimit } from "./rate-limit.ts";
+import { createRedisFromUrl } from "./redis.ts";
 import { spacesRoutes } from "./spaces/routes.ts";
 import { ThreadService } from "./threads.ts";
 import { wikiRoutes } from "./wiki/routes.ts";
@@ -89,7 +90,8 @@ export async function createApp(
   const computer = new ComputerService(db, config, options.docker);
   agent = new AgentService(db, config, workspace, files, actions, browser, computer);
   const threads = new ThreadService(db);
-  const chatRuntime = createLocalChatRuntime(config, agent);
+  const redis = createRedisFromUrl(config.redisUrl);
+  const chatRuntime = createLocalChatRuntime(config, agent, redis);
   const app = new Hono<{ Variables: { owner: string } }>();
   const origins = new Set([...config.allowedOrigins, new URL(config.publicUrl).origin]);
   app.use("*", async (c, next) => {
@@ -116,7 +118,7 @@ export async function createApp(
       onError: (c) => c.json({ error: "Request is too large; PDFs must be 10 MB or smaller" }, 413),
     }),
   );
-  app.use("/api/*", rateLimit(Boolean(config.trustProxy)));
+  app.use("/api/*", rateLimit(Boolean(config.trustProxy), { redis }));
   app.onError((error, c) => {
     if (error instanceof z.ZodError)
       return c.json({ error: error.issues.map((i) => i.message).join("; ") }, 422);
@@ -142,6 +144,8 @@ export async function createApp(
       mode: config.mode,
       agentConfigured: agentConfigured(config),
       browserConfigured: Boolean(config.workerUrl && config.workerToken),
+      database: config.databaseUrl ? "postgres" : "pglite",
+      redisConfigured: Boolean(redis),
     }),
   );
   app.get("/eval-dashboard", (c) => {
@@ -433,7 +437,10 @@ export async function createApp(
       );
     const owner = c.get("owner");
     const input = runAgentInputSchema.parse(await c.req.json());
-    if (chatRuntime.isRunning(owner, input.threadId)) {
+    const acquired = chatRuntime.tryAcquire
+      ? await chatRuntime.tryAcquire(owner, input.threadId, input.runId)
+      : !chatRuntime.isRunning(owner, input.threadId);
+    if (!acquired) {
       return c.json(
         { error: `Thread ${input.threadId} is locked`, code: "agent_thread_locked" },
         409,

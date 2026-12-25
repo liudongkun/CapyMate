@@ -7,6 +7,7 @@ import { ConversationAgent } from "./engine/conversation.ts";
 import type { AgentService } from "./engine/service.ts";
 import { createJevAdapter, type JevAdapter } from "./jev/adapter.ts";
 import { hasAnyDomesticLlmKey } from "./localization/llm-providers.ts";
+import type { RedisClient } from "./redis.ts";
 
 export function agentConfigured(config: Config) {
   return (
@@ -96,35 +97,93 @@ export interface LocalChatRuntime {
   run(owner: string, input: RunAgentInput, signal: AbortSignal): Observable<BaseEvent>;
   stop(owner: string, threadId: string): boolean;
   isRunning(owner: string, threadId: string): boolean;
+  tryAcquire?(owner: string, threadId: string, runId: string): Promise<boolean>;
 }
+
+const STOP_CHANNEL = "capymate:stop";
+const THREAD_LOCK_TTL_SECONDS = 180;
 
 /**
  * Self-hosted local streaming chat runtime with per-thread concurrency lock & abort support.
- * Replaces CopilotRuntime & CopilotKitIntelligence with zero external cloud relay.
+ * When `redis` is configured, also coordinates cross-instance thread locks (`SET NX EX`)
+ * and cross-instance `stop()` broadcasts over Redis Pub/Sub (zero idle polling).
  */
-export function createLocalChatRuntime(config: Config, service: AgentService): LocalChatRuntime {
+export function createLocalChatRuntime(
+  config: Config,
+  service: AgentService,
+  redis?: RedisClient | null,
+): LocalChatRuntime {
   let jevAdapter: JevAdapter | undefined;
   const sharedJevAdapter = () => (jevAdapter ??= createJevAdapter(config));
   const activeControllers = new Map<string, AbortController>();
+  const activeRunIds = new Map<string, string>();
   const lockKey = (owner: string, threadId: string) => `${owner}:${threadId}`;
+  const redisLockKey = (key: string) => `capymate:lock:thread:${key}`;
+  let subReady = false;
+
+  const ensureStopSubscription = () => {
+    if (!redis || subReady) return;
+    subReady = true;
+    void redis
+      .subscribe(STOP_CHANNEL, (payload) => {
+        try {
+          const parsed = JSON.parse(payload) as { key?: string };
+          if (!parsed.key) return;
+          const controller = activeControllers.get(parsed.key);
+          if (controller) {
+            controller.abort();
+            activeControllers.delete(parsed.key);
+          }
+        } catch {
+          // Ignore malformed broadcast payload.
+        }
+      })
+      .catch(() => {
+        subReady = false;
+      });
+  };
+
+  ensureStopSubscription();
 
   return {
     isRunning(owner, threadId) {
       return activeControllers.has(lockKey(owner, threadId));
     },
+    async tryAcquire(owner, threadId, runId) {
+      const key = lockKey(owner, threadId);
+      if (activeControllers.has(key)) return false;
+      if (!redis) return true;
+      try {
+        return await redis.setIfAbsent(redisLockKey(key), runId, THREAD_LOCK_TTL_SECONDS);
+      } catch {
+        // Degrade smoothly to local lock if Redis is transiently unreachable.
+        return !activeControllers.has(key);
+      }
+    },
     stop(owner, threadId) {
-      const controller = activeControllers.get(lockKey(owner, threadId));
-      if (!controller) return false;
+      const key = lockKey(owner, threadId);
+      const controller = activeControllers.get(key);
+      const runId = activeRunIds.get(key);
+      if (redis) {
+        void redis.publish(STOP_CHANNEL, JSON.stringify({ key })).catch(() => undefined);
+      }
+      if (!controller) return Boolean(redis);
       controller.abort();
-      activeControllers.delete(lockKey(owner, threadId));
+      activeControllers.delete(key);
+      activeRunIds.delete(key);
+      if (redis && runId) {
+        void redis.releaseLock(redisLockKey(key), runId).catch(() => undefined);
+      }
       return true;
     },
     run(owner, input, clientSignal) {
+      ensureStopSubscription();
       const key = lockKey(owner, input.threadId);
       const runController = new AbortController();
       const onClientAbort = () => runController.abort();
       clientSignal.addEventListener("abort", onClientAbort, { once: true });
       activeControllers.set(key, runController);
+      activeRunIds.set(key, input.runId);
 
       const source =
         config.agentBackend === "agui"
@@ -142,7 +201,13 @@ export function createLocalChatRuntime(config: Config, service: AgentService): L
           if (cleaned) return;
           cleaned = true;
           clientSignal.removeEventListener("abort", onClientAbort);
-          if (activeControllers.get(key) === runController) activeControllers.delete(key);
+          if (activeControllers.get(key) === runController) {
+            activeControllers.delete(key);
+            activeRunIds.delete(key);
+          }
+          if (redis) {
+            void redis.releaseLock(redisLockKey(key), input.runId).catch(() => undefined);
+          }
         };
         const sub = source.subscribe({
           next: (event) => subscriber.next(event),

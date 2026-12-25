@@ -23,13 +23,17 @@
 | U2 | 左侧悬停气泡/快捷键与 Muse 1:1 两栏 `资源库`（移除旧桌面 `应用` 页） | Antigravity | 完成 | apps/mobile/App.tsx、src/library-screen.tsx、locales/zh-CN.ts | 全图标白底悬停气泡 + `Ctrl+J`/`Ctrl+K`/`Ctrl+,`/`Esc` 快捷键 + 非聊天页左上角头像回归 + 两栏 `资源库`（方案 B）；Biome、tsc（根+mobile）、i18n 6/6 全过；已热更新上线 `192.168.5.7:8081` |
 | P3 | 主动简报直插主聊天流（天气/AQI/日程/邮件到期） | Antigravity | 完成 | packages/domain/src/proactive.ts、apps/server/src/{threads,engine/service}.ts、proactive/{service,routes}.ts、apps/mobile/src/settings-modal.tsx、tests/persona-proactive.test.ts | `appendToMainChat` 幂等注入 + `notify`/`act_plan`/`flushDigest` 同步主聊天 + `POST /api/proactive/briefing/send` 真实数据每日简报 + 设置一键触发；29/29 测试、tsc、Biome 全过（天气/AQI 源随 I1 外部接入） |
 | M2 | `MEMORY.md` 全量注入与对话后自动整理提议 | Antigravity | 完成 | apps/server/src/persona/{service,routes}.ts、engine/conversation.ts、apps/mobile/src/companion-panel.tsx、tests/persona-proactive.test.ts | 20K 智能注入完整保留 13.7K `MEMORY.md`（超限按节置顶与词法排序）+ 对话后去重生成提案 + 右栏 `身份` 页 `采纳/忽略` 写回磁盘；29/29 测试全过 |
-| I1 | 真实连接器与多模态扩展（邮箱/浏览器/生图） | Antigravity | 受阻 | apps/server/src/localization/、docker-compose.yml、apps/mobile/src/library-screen.tsx | 需用户提供 QQ/163/Gmail 授权或 OAuth、确认是否在 `192.168.5.7` 启动浏览器 worker（占用 `/` 空间需挂 `/home-nv1`）、以及图片生成 API 配置（原生 iOS 暂缓） |
+| I1 | 真实连接器与多模态扩展（邮箱/浏览器/生图） | Antigravity | 受阻 | apps/server/src/localization/、docker-compose.yml、apps/mobile/src/library-screen.tsx | 需用户提供 QQ/163/Gmail 授权或 OAuth、确认是否在 `192.168.5.7` 启动浏览器 worker（占用 `/` 空间需挂 `/home-nv1`）、以及图片生成 API 配置（后续用 Expo 推进 iOS 端） |
+| R1 | 多模型路由与兜底（Cascade / Fallback / 熔断） | 待认领 | 待认领 | apps/server/src/localization/llm-providers.ts、apps/server/src/engine/tanstack-agent.ts、apps/server/src/evals/ | 按任务复杂度路由主/备模型（简单摘要走便宜小模型），主模型超时/429/5xx 自动切换备用与熔断，切换前后跑 E1 回归保证工具调用不退化 |
+| S2 | 托管 PostgreSQL (pgvector) + Redis 迁移 | Antigravity | 完成 | apps/server/src/{redis,db,config,rate-limit,agent,app}.ts、scripts/check-cloud-db.ts、tests/redis-and-pg.test.ts、.env.docker.example | 零依赖 `redis://`/`rediss://` 客户端、Neon PG SSL 严格校验、Lua CAS 分布式会话锁、Lua 原子限流（1 命令省额度）、跨实例 `stop()` Pub/Sub 广播与云端冒烟脚本 `check-cloud-db.ts`；43/43 测试、`tsc`、Biome 全过（真实 Neon/Upstash 实网连测待用户本地填 `.env` 后执行） |
 | T4 | 固定时间的面试事件回放（首版） | Codex | 完成 | tests/interviews.test.ts | 邀请、改期、重复、乱序、多轮与取消及 API/Worker/重启验证；成本、模型抽取正确率等完整评测留待后续 |
 | B1 | 测试当前个人管家能力缺口，确定二开优先级 | Codex | 完成 | tests/evals/、docs/、交接文件 | 10 个独立 sample 探针：5 项符合目标，5 项暴露缺口；未修改生产功能，结论与边界见基线报告 |
 
 T0 完成后推进 T1，从第一条事件序列开始配套 T4。随后完成 T2、T3。T4 的具体文件名由实现者按现有测试结构确定。
 
 ## 已完成
+
+S2 · 2026-12-25，Antigravity 在 `liudongkun/seahare` 完成托管 PostgreSQL（Neon）与 Redis（Upstash）代码接入并释放负责人：新增零依赖 `node:net`/`node:tls` RESP2 客户端 `apps/server/src/redis.ts`（支持 `redis://` 与 `rediss://` TLS、`AUTH`、鉴权失败自动关 socket、Lua CAS `releaseLock`、Lua 原子单命令 `incrWithWindow` 节省 Upstash 额度、独立 socket 懒订阅 Pub/Sub）、Neon SSL 严格校验与连接池调优（`apps/server/src/db.ts`）、跨实例会话并发锁与 `stop()` 广播（`apps/server/src/agent.ts`）、Redis 限流及断连降级内存桶（`apps/server/src/rate-limit.ts`）、`/api/health` 暴露非敏感 `database`/`redisConfigured` 字段，并新增 `scripts/check-cloud-db.ts` 与 `tests/redis-and-pg.test.ts`。Biome、`tsc --noEmit` 与 5 套 43 项测试全部通过（真实 Neon/Upstash 实网连测与 `pgvector` 开启待用户填 `.env` 执行）。
 
 D1 · 2026-12-21，Antigravity 在 `liudongkun/seahare` 完成方案 B 彻底去 CopilotKit / 去 AG-UI SDK 重构并释放负责人。删除全部 6 个 `@copilotkit/*` 和 `@ag-ui/*` 依赖及 `CPK_INTELLIGENCE_API_KEY` 强制依赖，自研 `packages/domain/src/chat.ts`、`apps/server/src/threads.ts`、直连 `@tanstack/ai` 的 `tanstack-agent.ts`、Hono 原生 `streamSSE` 网关与前端 `chat-client.tsx`。16 套 128 项测试、tsc（根+mobile）、Biome 全过，实网 DeepSeek SSE 首字 403ms / 22 增量帧。
 

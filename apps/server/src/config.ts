@@ -34,6 +34,7 @@ export interface Config {
   publicUrl: string;
   dataDir: string;
   databaseUrl?: string;
+  redisUrl?: string;
   accessKey?: string;
   encryptionKey?: string;
   model?: string;
@@ -142,7 +143,8 @@ export function readConfig(): Config {
     host: process.env.HOST ?? "127.0.0.1",
     publicUrl,
     dataDir: resolve(process.env.DATA_DIR ?? defaultDataDir()),
-    databaseUrl: process.env.DATABASE_URL,
+    databaseUrl: process.env.DATABASE_URL?.trim() || undefined,
+    redisUrl: process.env.REDIS_URL?.trim() || undefined,
     accessKey: accessKeyFromEnv(),
     encryptionKey: process.env.TOKEN_ENCRYPTION_KEY,
     model: process.env.MODEL,
