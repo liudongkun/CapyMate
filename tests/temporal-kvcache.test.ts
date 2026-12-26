@@ -145,7 +145,7 @@ test("ConversationAgent keeps System Prompt 100% byte-identical across turns (KV
   const server = await createApp(db, testConfig(dir));
 
   try {
-    const owner = "kvcache-user";
+    const owner = "local-user";
     const threadId = "thread-kv-1";
     const agent = new ConversationAgent(testConfig(dir), server.agent, owner, undefined);
 

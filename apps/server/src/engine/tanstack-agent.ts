@@ -25,6 +25,7 @@ import type {
 import { EventType, normalizeMessagesForModel } from "../../../../packages/domain/src/chat.ts";
 import { MODEL_MAX_RETRIES } from "../config.ts";
 import { resolveDomesticLlm } from "../localization/llm-providers.ts";
+import { attachTurnContext, createLoopGuard, wrapToolsWithGuard } from "./loop/core.ts";
 
 export interface LlmAdapterOverride {
   modelId: string;
@@ -188,6 +189,8 @@ export function tanstackAgent(options: {
   adapterOverride?: LlmAdapterOverride;
   maxSteps: number;
   tools: ToolDefinition[];
+  /** Tools explicitly safe to execute in parallel within a single model turn. */
+  parallelSafeTools?: ReadonlySet<string>;
   prompt: string;
   /** Checked between model turns, after the current turn's tools have settled. */
   shouldContinue?: () => boolean;
@@ -208,19 +211,32 @@ export function tanstackAgent(options: {
 
         void (async () => {
           try {
-            let system = options.prompt;
+            // Keep systemPrompts strictly static across turns & page switches for Prefix KV-Cache;
+            // append dynamic app context/state onto the trailing user turn instead.
+            const contextLines: string[] = [];
             if (input.context.length) {
-              system += "\n## Context from the application\n";
-              for (const ctx of input.context) system += `${ctx.description}:\n${ctx.value}\n`;
+              contextLines.push("## Context from the application");
+              for (const ctx of input.context)
+                contextLines.push(`${ctx.description}:\n${ctx.value}`);
             }
             if (
               input.state !== undefined &&
               input.state !== null &&
               !(typeof input.state === "object" && Object.keys(input.state).length === 0)
-            )
-              system += `\n## Application State\n\`\`\`json\n${JSON.stringify(input.state, null, 2)}\n\`\`\`\n`;
+            ) {
+              contextLines.push(
+                `## Application State\n\`\`\`json\n${JSON.stringify(input.state, null, 2)}\n\`\`\``,
+              );
+            }
+            const messagesWithContext = attachTurnContext(input.messages, contextLines.join("\n"));
 
-            const serverTools = options.tools.map((tool) =>
+            const loopGuard = createLoopGuard({ maxRepeat: 2, maxBlocks: 2 });
+            const guardedTools = wrapToolsWithGuard(
+              options.tools,
+              loopGuard,
+              options.parallelSafeTools,
+            );
+            const serverTools = guardedTools.map((tool) =>
               toolDefinition({
                 name: tool.name,
                 description: tool.description,
@@ -236,11 +252,13 @@ export function tanstackAgent(options: {
 
             const stream = chat({
               adapter: resolveModelAdapter(options.model, options.adapterOverride),
-              messages: convertMessagesToTanStack(input.messages),
-              systemPrompts: system ? [system] : [],
+              messages: convertMessagesToTanStack(messagesWithContext),
+              systemPrompts: options.prompt ? [options.prompt] : [],
               tools: serverTools,
               agentLoopStrategy: (state) =>
-                maxIterations(options.maxSteps)(state) && (options.shouldContinue?.() ?? true),
+                maxIterations(options.maxSteps)(state) &&
+                loopGuard.canContinue() &&
+                (options.shouldContinue?.() ?? true),
               abortController,
             });
 

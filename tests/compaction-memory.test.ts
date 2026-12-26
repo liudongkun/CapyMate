@@ -255,7 +255,7 @@ test("ConversationAgent integrates tool-clearing, post-turn implicit mining, and
   const server = await createApp(db, testConfig(dir));
 
   try {
-    const owner = "c2-user";
+    const owner = "local-user";
     const threadId = "th-c2-e2e";
     await server.agent.memory.remember(
       owner,
