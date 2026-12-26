@@ -27,6 +27,7 @@ import { searchDescription, searchInputSchema, searchInstructions } from "../sea
 import { spaceTools } from "../spaces/tools.ts";
 import { compactConversationMessages, readOffloadedToolOutput } from "./compaction.ts";
 import { scheduleReminderSchema } from "./loop/schedules.ts";
+import { chatSubagentProfiles } from "./loop/subagents.ts";
 import type { AgentService } from "./service.ts";
 import { tanstackAgent } from "./tanstack-agent.ts";
 import { extractUserTimeZone, prepareKvCacheFriendlyMessages } from "./temporal.ts";
@@ -354,8 +355,11 @@ export class ConversationAgent {
         : []),
       defineTool({
         name: "delegate_task",
-        description:
-          "Hand a whole job to an isolated Layer-2 subagent worker. It continues when the app closes, keeps noisy tool output out of this chat, and posts a concise handoff card back here when done. Set input.profile to 'researcher', 'space_builder', 'browser', or 'general'. Use document for a selected email form, finance for imported CSV, plan for a goal plan, agent for other jobs. To follow interview invitations, reschedules or cancellations, use track_interview_mail instead.",
+        description: `Hand a whole job to an isolated Layer-2 subagent worker. It continues when the app closes, keeps noisy tool output out of this chat, and posts a concise handoff card back here when done. Set input.profile to one of: ${chatSubagentProfiles()
+          .map((p) => `'${p}'`)
+          .join(
+            ", ",
+          )}. Use 'coordinator' only for multi-part jobs that need parallel leaf subtasks. Use document for a selected email form, finance for imported CSV, plan for a goal plan, agent for other jobs. To follow interview invitations, reschedules or cancellations, use track_interview_mail instead.`,
         parameters: createTaskSchema,
         execute: async (args) => this.service.createTask(this.owner, args, key("task", args)),
       }),

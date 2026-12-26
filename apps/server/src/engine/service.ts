@@ -352,7 +352,7 @@ export class AgentService {
         input: {
           schedule: spec,
           runWithModel: raw.runWithModel === true,
-          profile: "general",
+          profile: "schedule",
         },
       },
       `schedule:${id}`,

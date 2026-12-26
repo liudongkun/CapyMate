@@ -1,7 +1,30 @@
 import type { Message, ToolDefinition } from "../../../../../packages/domain/src/chat.ts";
 
-/** Supported isolated roles for Layer-2 delegated subagent loops. */
-export type SubagentProfile = "general" | "researcher" | "space_builder" | "browser";
+/** Supported declarative roles across Layer-2 subagents and Layer-3 background loops. */
+export type SubagentProfile =
+  | "general"
+  | "coordinator"
+  | "researcher"
+  | "space_builder"
+  | "browser"
+  | "schedule"
+  | "proactive";
+
+/** Roles that Layer-2 `coordinator` may delegate to (leaf specialists only). */
+export type LeafSubagentProfile = "general" | "researcher" | "space_builder" | "browser";
+
+/** Single declarative config entry: same loop engine, different tools, prompt, and budget. */
+export interface SubagentRoleConfig {
+  label: string;
+  layer: 2 | 3;
+  /** Tool allow-list; `null` keeps the full worker set (excluding `delegate_subtask` unless `canDelegate`). */
+  allowedTools: ReadonlySet<string> | null;
+  prompt: string;
+  maxSteps: number;
+  canDelegate: boolean;
+  /** Whether chat `delegate_task` may choose this role directly. */
+  exposedToChat: boolean;
+}
 
 /** Hard recursion ceiling preventing unbounded subagent spawning. */
 export const MAX_SUBAGENT_DEPTH = 2;
@@ -25,7 +48,7 @@ export interface LoopGuard {
 export interface HandoffCard {
   taskId: string;
   shortId: string;
-  profile: SubagentProfile | "schedule";
+  profile: SubagentProfile;
   title: string;
   status: "succeeded" | "failed" | "waiting_input" | "cancelled";
   summary: string;

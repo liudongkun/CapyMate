@@ -15,7 +15,11 @@ import {
 import { localDateAndHour, settleScheduleRun } from "../apps/server/src/engine/loop/schedules.ts";
 import {
   assertSubagentDepth,
+  chatSubagentProfiles,
   formatHandoffCard,
+  getSubagentRole,
+  resolveSubagentProfile,
+  SUBAGENT_ROLES,
   selectSubagentTools,
 } from "../apps/server/src/engine/loop/subagents.ts";
 import { assertToolPermission } from "../apps/server/src/governance/policy.ts";
@@ -89,10 +93,13 @@ test("Layer 1: attachTurnContext isolates volatile context, LoopGuard trips on d
 test("Layer 2: subagent role isolation, depth<=2 limit, and stale/idempotent handoff cards", async (t) => {
   const sampleTools = [
     "set_plan",
+    "read_workspace",
+    "read_interviews",
     "search_web",
     "browse_web",
     "create_space",
     "prepare_email",
+    "delegate_subtask",
     "save_artifact",
     "finish_task",
   ].map((name) =>
@@ -103,6 +110,27 @@ test("Layer 2: subagent role isolation, depth<=2 limit, and stale/idempotent han
       execute: async () => ({ ok: true }),
     }),
   );
+  // Declarative registry holds all 7 grounded roles; Layer-3 roles stay hidden from chat.
+  assert.deepEqual(Object.keys(SUBAGENT_ROLES).sort(), [
+    "browser",
+    "coordinator",
+    "general",
+    "proactive",
+    "researcher",
+    "schedule",
+    "space_builder",
+  ]);
+  assert.deepEqual(chatSubagentProfiles().sort(), [
+    "browser",
+    "coordinator",
+    "general",
+    "researcher",
+    "space_builder",
+  ]);
+  assert.equal(getSubagentRole("proactive").maxSteps, 8);
+  assert.equal(getSubagentRole("schedule").layer, 3);
+  assert.equal(resolveSubagentProfile("general", { schedule: true }), "schedule");
+
   const researcher = selectSubagentTools(sampleTools, "researcher").map((x) => x.name);
   assert.deepEqual(researcher, [
     "set_plan",
@@ -112,6 +140,23 @@ test("Layer 2: subagent role isolation, depth<=2 limit, and stale/idempotent han
     "finish_task",
   ]);
   assert.equal(researcher.includes("prepare_email"), false);
+  assert.equal(researcher.includes("delegate_subtask"), false);
+
+  // Even `general` (allowedTools: null) must not receive `delegate_subtask`.
+  const general = selectSubagentTools(sampleTools, "general").map((x) => x.name);
+  assert.equal(general.includes("delegate_subtask"), false);
+  assert.equal(general.includes("prepare_email"), true);
+
+  // Only `coordinator` receives `delegate_subtask`, and cannot directly send mail.
+  const coordinator = selectSubagentTools(sampleTools, "coordinator").map((x) => x.name);
+  assert.equal(coordinator.includes("delegate_subtask"), true);
+  assert.equal(coordinator.includes("prepare_email"), false);
+
+  // Layer-3 roles stay strictly read-only.
+  const proactive = selectSubagentTools(sampleTools, "proactive").map((x) => x.name);
+  assert.equal(proactive.includes("prepare_email"), false);
+  assert.equal(proactive.includes("delegate_subtask"), false);
+  assert.equal(proactive.includes("read_workspace"), true);
 
   const builder = selectSubagentTools(sampleTools, "space_builder").map((x) => x.name);
   assert.deepEqual(builder, ["set_plan", "create_space", "save_artifact", "finish_task"]);
@@ -258,6 +303,7 @@ test("Layer 3: schedule_reminder auto-completes once/maxRuns, injects handoff, a
   await server.agent.worker.tick();
   const done = await server.agent.getTask("local-user", scheduled.id);
   assert.equal(done.status, "succeeded");
+  assert.equal(done.input.profile, "schedule");
   const main = await server.threads.ensureMainThread("local-user");
   const thread = await server.threads.getOrCreate("local-user", main.threadId, "Main chat");
   assert.ok(
