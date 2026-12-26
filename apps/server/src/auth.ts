@@ -418,6 +418,9 @@ export class Auth {
   }
 }
 export async function createAuth(db: Store, config: Config) {
+  if (config.sessionSigningKey) {
+    return new Auth(db, config, config.sessionSigningKey);
+  }
   await mkdir(config.dataDir, { recursive: true, mode: 0o700 });
   const key = await readOrCreate(join(config.dataDir, "session-signing-key"), () =>
     randomBytes(32).toString("base64"),

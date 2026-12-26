@@ -1,8 +1,19 @@
 # 当前状态与交接
 
-最近核对日期为 2026-12-25，核对者 Antigravity。本文件用于多 Agent 与用户轮流接手，每完成一个可验证步骤后更新。
+最近核对日期为 2026-12-26，核对者 Antigravity。本文件用于多 Agent 与用户轮流接手，每完成一个可验证步骤后更新。
 
-## 最新交接：M3 多用户账号与权限管控 + 移动端登录/动态服务器地址 + TrollStore IPA 构建流
+## 最新交接：A1 单端口静态前端托管（`WEB_DIST_DIR`）与 `SESSION_SIGNING_KEY`（Altare 裸跑适配）
+
+- 基于 `e7dc3dc` 完成 Altare 单容器裸跑 Node 所需的最小适配（未推送 GitHub）：
+  - **`apps/server/src/{config,app}.ts`**：新增可选 `WEB_DIST_DIR`；仅在目录存在 `index.html` 时启用静态托管（避免影响 Docker Compose），支持 MIME、`_expo/static/*` `immutable` 缓存、SPA fallback、防路径穿越（`resolve`/`relative`），且跳过 `/api/*`；将全局 `Cache-Control: no-store` 挪至 `await next()` 后且不覆盖显式设置。
+  - **`apps/server/src/{config,auth}.ts`**：新增可选环境变量 `SESSION_SIGNING_KEY`（设置后不依赖本地 `DATA_DIR/session-signing-key` 文件，容器重启不断链）。
+  - **`.gitignore` / `AGENTS.md` / `.env.example`**：`.gitignore` 新增 `*.env` 覆盖本地 `capymate-altare.env`（已生成于本地且 22/22 项就绪、DeepSeek Key 校验 HTTP `200`，未入库）；`AGENTS.md` 新增「动手前先回复确认」规则。
+- **验证证据**：
+  - `biome check`：**0 报错**；`tsc --noEmit`（根项目）：**0 报错**。
+  - 测试：`tests/single-port-hosting.test.ts`（2/2，覆盖 HTML/`immutable`/SPA/防穿越/`/api/*` 隔离/`SESSION_SIGNING_KEY`）+ `multi-user-auth` + `config`（10/10）= **12 / 12 全部通过**。
+- **下一步（待用户确认推送）**：推送本地 11 笔提交至 GitHub → 在 Altare（`sg-sgp10.altare.global:26324`）执行 `git pull`、`EXPO_PUBLIC_API_URL=same-origin pnpm build:web`、`pnpm build:server`、上传 `.env`（`WEB_DIST_DIR=apps/mobile/dist/web`）并试跑 **`cloudflared`（方案 A）** 免费公网 HTTPS 隧道。本轮完成并释放负责人。
+
+## 前一里程碑：M3 多用户账号与权限管控 + 移动端登录/动态服务器地址 + TrollStore IPA 构建流
 
 - 基于 `a2fcb74` 完成多用户账号体系（零新增依赖）与移动端 iPhone 连接准备：
   - **后端多用户鉴权与管控（`apps/server/src/{auth,config,app}.ts`、`.env.example`、`.env.docker.example`）**：

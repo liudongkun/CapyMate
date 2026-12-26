@@ -1,5 +1,8 @@
 import "./config.ts";
 import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
+import { readFile, stat } from "node:fs/promises";
+import { extname, isAbsolute, join, relative, resolve } from "node:path";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { cors } from "hono/cors";
@@ -99,8 +102,8 @@ export async function createApp(
     if (origin && !origins.has(origin)) return c.json({ error: "Origin is not allowed" }, 403);
     c.header("X-Content-Type-Options", "nosniff");
     c.header("Referrer-Policy", "no-referrer");
-    c.header("Cache-Control", "no-store");
     await next();
+    if (!c.res.headers.has("Cache-Control")) c.header("Cache-Control", "no-store");
   });
   app.use(
     "*",
@@ -590,8 +593,81 @@ export async function createApp(
       subscription.unsubscribe();
     });
   });
-  app.get("/", (c) =>
-    c.json({ name: "OpenFuse", app: "http://localhost:8081", health: "/api/health" }),
-  );
+  const webIndex = config.webDistDir ? join(config.webDistDir, "index.html") : undefined;
+  if (config.webDistDir && webIndex && existsSync(webIndex)) {
+    const distRoot = config.webDistDir;
+    const mimeTypes: Record<string, string> = {
+      ".html": "text/html; charset=utf-8",
+      ".js": "application/javascript; charset=utf-8",
+      ".mjs": "application/javascript; charset=utf-8",
+      ".css": "text/css; charset=utf-8",
+      ".json": "application/json; charset=utf-8",
+      ".svg": "image/svg+xml",
+      ".png": "image/png",
+      ".jpg": "image/jpeg",
+      ".jpeg": "image/jpeg",
+      ".webp": "image/webp",
+      ".gif": "image/gif",
+      ".ico": "image/x-icon",
+      ".woff2": "font/woff2",
+      ".woff": "font/woff",
+      ".ttf": "font/ttf",
+      ".wasm": "application/wasm",
+      ".txt": "text/plain; charset=utf-8",
+      ".map": "application/json; charset=utf-8",
+    };
+    const serveDist = async (pathname: string, method: string) => {
+      if (pathname === "/api" || pathname.startsWith("/api/")) return null;
+      let decoded: string;
+      try {
+        decoded = decodeURIComponent(pathname);
+      } catch {
+        return new Response("Bad Request", { status: 400 });
+      }
+      if (decoded.includes("\0")) return new Response("Bad Request", { status: 400 });
+      const candidate = resolve(distRoot, `.${decoded === "/" ? "/index.html" : decoded}`);
+      const rel = relative(distRoot, candidate);
+      if (rel.startsWith("..") || isAbsolute(rel)) {
+        return new Response("Forbidden", { status: 403 });
+      }
+      let target = candidate;
+      let info = await stat(target).catch(() => null);
+      if (!info?.isFile()) {
+        // SPA client routes (no file extension) fall back to index.html.
+        if (extname(decoded)) return null;
+        target = webIndex;
+        info = await stat(target).catch(() => null);
+        if (!info?.isFile()) return null;
+      }
+      const ext = extname(target).toLowerCase();
+      const headers = new Headers({
+        "Content-Type": mimeTypes[ext] ?? "application/octet-stream",
+        "X-Content-Type-Options": "nosniff",
+        "Referrer-Policy": "no-referrer",
+        "Cache-Control":
+          ext === ".html"
+            ? "no-store"
+            : decoded.startsWith("/_expo/static/")
+              ? "public, max-age=31536000, immutable"
+              : "public, max-age=3600",
+      });
+      if (method === "HEAD") return new Response(null, { status: 200, headers });
+      return new Response(await readFile(target), { status: 200, headers });
+    };
+    app.get("*", async (c, next) => {
+      const res = await serveDist(c.req.path, "GET");
+      if (res) return res;
+      await next();
+    });
+    app.on("HEAD", "*", async (c, next) => {
+      const res = await serveDist(c.req.path, "HEAD");
+      if (res) return res;
+      await next();
+    });
+  } else {
+    app.get("/", (c) =>
+      c.json({ name: "OpenFuse", app: "http://localhost:8081", health: "/api/health" }),
+    );
+  }
   return { app, auth, files, actions, workspace, agent, computer, threads };
 }

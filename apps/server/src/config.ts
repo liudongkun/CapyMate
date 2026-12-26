@@ -38,6 +38,8 @@ export interface Config {
   redisUrl?: string;
   accessKey?: string;
   encryptionKey?: string;
+  sessionSigningKey?: string;
+  webDistDir?: string;
   allowSignup?: boolean;
   signupInviteCode?: string;
   model?: string;
@@ -164,6 +166,10 @@ export function readConfig(): Config {
     redisUrl: process.env.REDIS_URL?.trim() || undefined,
     accessKey: accessKeyFromEnv(),
     encryptionKey: process.env.TOKEN_ENCRYPTION_KEY,
+    sessionSigningKey: process.env.SESSION_SIGNING_KEY?.trim() || undefined,
+    webDistDir: process.env.WEB_DIST_DIR?.trim()
+      ? resolve(process.env.WEB_DIST_DIR.trim())
+      : undefined,
     allowSignup: process.env.ALLOW_SIGNUP !== "false",
     signupInviteCode: process.env.SIGNUP_INVITE_CODE?.trim() || undefined,
     model: process.env.MODEL,
