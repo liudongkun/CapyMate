@@ -44,6 +44,7 @@ import { ThreadService } from "../threads.ts";
 import { WikiService } from "../wiki/service.ts";
 import type { WorkspaceService } from "../workspace.ts";
 import { analyzeSpending } from "./finance.ts";
+import { formatHandoffCard } from "./loop/subagents.ts";
 import { executeModelTask, taskAnswers } from "./model.ts";
 import {
   countPageDiff,
@@ -1097,6 +1098,22 @@ export class AgentService {
         { status: "active", error: task.error },
         { status: "paused" },
       );
+    // Inject a compact, idempotent Layer-2/Layer-3 handoff card back into the main chat thread
+    // (skip `proactive`, which already posts its own curated alerts and daily briefings).
+    if (task.kind !== "proactive") {
+      const card = formatHandoffCard(task, {
+        superseded: Boolean(task.state.supersededByTaskId),
+      });
+      if (card) {
+        await this.threads
+          .appendToMainChat(owner, {
+            id: card.dedupeKey,
+            content: card.text,
+            name: "handoff",
+          })
+          .catch(() => undefined);
+      }
+    }
   }
   private async document(
     owner: string,

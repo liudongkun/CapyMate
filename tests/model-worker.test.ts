@@ -32,7 +32,7 @@ for (const checkpoint of ["artifact", "cache"] as const) {
       allowedOrigins: [],
     });
     try {
-      const owner = "model-fill-replay";
+      const owner = "local-user";
       await server.workspace.ensureSample(owner, server.actions);
       const source = (await server.files.list(owner))[0];
       const fill = {
@@ -138,6 +138,16 @@ test("CopilotKit model worker executes server tools and persists the confirmed o
     { docker: computerFixture().runner },
   );
   try {
+    await db.put("system", "users", {
+      id: "owner",
+      userId: "owner",
+      displayName: "Owner",
+      role: "admin",
+      status: "active",
+      passwordHash: "scrypt:unused:unused",
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    });
     const task = await server.agent.createTask("owner", {
       prompt: "Make a weekend plan",
       kind: "plan",
@@ -170,29 +180,30 @@ test("CopilotKit model worker executes server tools and persists the confirmed o
         end: "2026-10-10T11:00:00-07:00",
       },
     });
-    const appointment = await server.agent.createTask("owner", {
+    const appointment = await server.agent.createTask("local-user", {
       prompt: "Prepare a sample walk on my calendar",
     });
     await server.agent.worker.tick();
-    const pending = await server.agent.getTask("owner", appointment.id);
+    const pending = await server.agent.getTask("local-user", appointment.id);
     assert.equal(pending.status, "waiting_approval", pending.error ?? pending.question);
     assert.ok(pending.actionId);
-    const proposal = await db.get<ActionProposal>("owner", "actions", pending.actionId);
+    const proposal = await db.get<ActionProposal>("local-user", "actions", pending.actionId);
     assert.ok(proposal);
-    await server.actions.decide("owner", proposal.id, proposal.hash, "approve");
+    await server.actions.decide("local-user", proposal.id, proposal.hash, "approve");
     requests.length = 0;
     calls.splice(0, calls.length, {
       name: "finish_task",
       arguments: { summary: "The reviewed sample event is on the calendar." },
     });
     await server.agent.worker.tick();
-    const finished = await server.agent.getTask("owner", appointment.id);
+    const finished = await server.agent.getTask("local-user", appointment.id);
     assert.equal(finished.status, "succeeded", finished.error ?? finished.question);
     assert.equal(finished.actionId, null);
     assert.ok(requests[0].body.includes("approvalResult"));
     assert.equal(
-      (await db.list<ActionProposal>("owner", "actions")).filter((a) => a.taskId === appointment.id)
-        .length,
+      (await db.list<ActionProposal>("local-user", "actions")).filter(
+        (a) => a.taskId === appointment.id,
+      ).length,
       1,
     );
   } finally {
@@ -230,9 +241,9 @@ test("the model worker keeps the text a model replies with when it calls no tool
     allowedOrigins: [],
   });
   try {
-    const task = await server.agent.createTask("owner", { prompt: "Plan my week" });
+    const task = await server.agent.createTask("local-user", { prompt: "Plan my week" });
     await server.agent.worker.tick();
-    const result = await server.agent.detail("owner", task.id);
+    const result = await server.agent.detail("local-user", task.id);
     assert.equal(result.task.status, "waiting_input");
     assert.match(String(result.task.state.lastUpdate), /Find cool stuff on Hacker News/);
     assert.ok(
@@ -273,17 +284,17 @@ test("replaying a completed prepared action returns its receipt without reopenin
     allowedOrigins: [],
   });
   try {
-    const task = await server.agent.createTask("replay-owner", {
+    const task = await server.agent.createTask("local-user", {
       prompt: "Put a sample walk on my calendar",
     });
     await server.agent.worker.tick();
-    const pending = await server.agent.getTask("replay-owner", task.id);
+    const pending = await server.agent.getTask("local-user", task.id);
     assert.equal(pending.status, "waiting_approval");
     assert.ok(pending.actionId);
-    const proposal = await db.get<ActionProposal>("replay-owner", "actions", pending.actionId);
+    const proposal = await db.get<ActionProposal>("local-user", "actions", pending.actionId);
     assert.ok(proposal);
     const completed = await server.actions.decide(
-      "replay-owner",
+      "local-user",
       proposal.id,
       proposal.hash,
       "approve",
@@ -297,11 +308,11 @@ test("replaying a completed prepared action returns its receipt without reopenin
     ];
     await server.agent.worker.tick();
 
-    const finished = await server.agent.getTask("replay-owner", task.id);
+    const finished = await server.agent.getTask("local-user", task.id);
     assert.equal(finished.status, "succeeded", finished.error ?? finished.question);
     assert.equal(finished.actionId, null);
     assert.equal(finished.state.approvalResult, completed.result);
-    const actions = (await db.list<ActionProposal>("replay-owner", "actions")).filter(
+    const actions = (await db.list<ActionProposal>("local-user", "actions")).filter(
       (action) => action.taskId === task.id,
     );
     assert.equal(actions.length, 1);
@@ -357,12 +368,12 @@ test("browser reads keep observation identity distinct while reusing one session
   });
   t.after(() => app.agent.stop());
 
-  const task = await app.agent.createTask("owner", {
+  const task = await app.agent.createTask("local-user", {
     prompt: "Read both public sources and compare them.",
   });
   await app.agent.worker.tick();
 
-  const saved = await app.agent.getTask("owner", task.id);
+  const saved = await app.agent.getTask("local-user", task.id);
   assert.equal(saved.status, "succeeded", saved.error ?? saved.question);
   const webEvidence = saved.evidence.filter((item) => item.kind === "web");
   assert.equal(webEvidence.length, 2);
@@ -396,17 +407,17 @@ test("a task cancelled while the model run is being prepared never calls the pro
     allowedOrigins: [],
   });
   try {
-    const task = await server.agent.createTask("owner", { prompt: "Plan my week in detail" });
+    const task = await server.agent.createTask("local-user", { prompt: "Plan my week in detail" });
     const tick = server.agent.worker.tick();
     for (let attempt = 0; attempt < 100; attempt++) {
-      if ((await server.agent.getTask("owner", task.id)).status === "running") break;
+      if ((await server.agent.getTask("local-user", task.id)).status === "running") break;
       await delay(5);
     }
-    assert.equal((await server.agent.getTask("owner", task.id)).status, "running");
-    await server.agent.control("owner", task.id, "pause");
+    assert.equal((await server.agent.getTask("local-user", task.id)).status, "running");
+    await server.agent.control("local-user", task.id, "pause");
     await tick;
 
-    const saved = await server.agent.getTask("owner", task.id);
+    const saved = await server.agent.getTask("local-user", task.id);
     assert.equal(saved.status, "paused");
     assert.equal(requests.length, 0);
   } finally {
@@ -467,7 +478,7 @@ test("aborting delegated read_web stops before page read and requeues the task",
   });
 
   try {
-    const task = await server.agent.createTask("owner", {
+    const task = await server.agent.createTask("local-user", {
       prompt: "Read the example page and summarize it",
     });
     const tick = server.agent.worker.tick();
@@ -475,7 +486,7 @@ test("aborting delegated read_web stops before page read and requeues the task",
     server.agent.worker.abort(task.id);
     await tick;
 
-    const settled = await server.agent.getTask("owner", task.id);
+    const settled = await server.agent.getTask("local-user", task.id);
     assert.equal(settled.status, "queued", settled.error ?? settled.result);
     assert.equal(settled.error, undefined);
     assert.deepEqual(browserCalls, ["/sessions"]);
