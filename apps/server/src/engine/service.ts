@@ -44,6 +44,11 @@ import { ThreadService } from "../threads.ts";
 import { WikiService } from "../wiki/service.ts";
 import type { WorkspaceService } from "../workspace.ts";
 import { analyzeSpending } from "./finance.ts";
+import {
+  buildScheduleSpec,
+  type ScheduleReminderInput,
+  settleScheduleRun,
+} from "./loop/schedules.ts";
 import { formatHandoffCard } from "./loop/subagents.ts";
 import { executeModelTask, taskAnswers } from "./model.ts";
 import {
@@ -334,6 +339,34 @@ export class AgentService {
     const saved = (await this.db.get<AgentTask>(owner, "tasks", id)) ?? task;
     if (saved.status === "queued") this.worker.wake();
     return saved;
+  }
+  async createSchedule(owner: string, raw: ScheduleReminderInput, idempotencyKey?: string) {
+    const id = idempotencyKey ? hash(`schedule:${idempotencyKey}`) : randomUUID();
+    const spec = buildScheduleSpec(raw, id);
+    const task = await this.createTask(
+      owner,
+      {
+        kind: "agent",
+        title: spec.title,
+        prompt: spec.prompt,
+        input: {
+          schedule: spec,
+          runWithModel: raw.runWithModel === true,
+          profile: "general",
+        },
+      },
+      `schedule:${id}`,
+      true,
+    );
+    await this.db.compareAndSwap(
+      owner,
+      "tasks",
+      task.id,
+      { status: "paused" },
+      { status: "scheduled", nextRunAt: spec.nextRunAt },
+    );
+    this.worker.wake();
+    return (await this.db.get<AgentTask>(owner, "tasks", task.id)) ?? task;
   }
   async control(owner: string, id: string, action: "pause" | "resume" | "cancel" | "retry") {
     const task = await this.getTask(owner, id);
@@ -927,6 +960,19 @@ export class AgentService {
     }
     if (task.kind === "proactive") return this.proactive.run(owner, task, context);
     if (task.kind === "feed") return this.feed.run(owner, task, context);
+    if (task.input?.schedule) {
+      await context.guard();
+      let summary = task.prompt;
+      if (task.input.runWithModel === true) {
+        const subResult = await executeModelTask(this, owner, task, context);
+        if (subResult.status === "waiting_input" || subResult.status === "waiting_approval") {
+          return subResult;
+        }
+        summary = subResult.result ?? subResult.error ?? task.prompt;
+      }
+      await context.event("result", "Scheduled run completed", summary);
+      return settleScheduleRun(task, summary);
+    }
     if (task.kind === "interview") {
       await context.guard();
       const book = await this.interviews.sync(owner, String(task.state.connectionId), () =>

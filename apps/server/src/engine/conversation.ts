@@ -26,6 +26,7 @@ import { selectMemoryPromptBlock } from "../persona/service.ts";
 import { searchDescription, searchInputSchema, searchInstructions } from "../search.ts";
 import { spaceTools } from "../spaces/tools.ts";
 import { compactConversationMessages, readOffloadedToolOutput } from "./compaction.ts";
+import { scheduleReminderSchema } from "./loop/schedules.ts";
 import type { AgentService } from "./service.ts";
 import { tanstackAgent } from "./tanstack-agent.ts";
 import { extractUserTimeZone, prepareKvCacheFriendlyMessages } from "./temporal.ts";
@@ -357,6 +358,14 @@ export class ConversationAgent {
           "Hand a whole job to an isolated Layer-2 subagent worker. It continues when the app closes, keeps noisy tool output out of this chat, and posts a concise handoff card back here when done. Set input.profile to 'researcher', 'space_builder', 'browser', or 'general'. Use document for a selected email form, finance for imported CSV, plan for a goal plan, agent for other jobs. To follow interview invitations, reschedules or cancellations, use track_interview_mail instead.",
         parameters: createTaskSchema,
         execute: async (args) => this.service.createTask(this.owner, args, key("task", args)),
+      }),
+      defineTool({
+        name: "schedule_reminder",
+        description:
+          "Schedule a durable one-shot reminder (delayMinutes) or recurring check (intervalMinutes + maxRuns) on TaskWorker. Automatically finishes and injects a handoff card back into main chat.",
+        parameters: scheduleReminderSchema,
+        execute: async (args) =>
+          this.service.createSchedule(this.owner, args, key("schedule", args)),
       }),
       defineTool({
         name: "agent_status",

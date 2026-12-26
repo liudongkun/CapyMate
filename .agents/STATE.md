@@ -2,7 +2,18 @@
 
 最近核对日期为 2026-12-26，核对者 Antigravity。本文件用于多 Agent 与用户轮流接手，每完成一个可验证步骤后更新。
 
-## 最新交接：A2 BYOK（每用户自带 Key，方案 A）+ 管理员数据看板 + Altare 内测邀请码
+## 最新交接：L3 极简统一三层 Loop 内核（`apps/server/src/engine/loop/`）
+
+- 基于 `ecf5efb` 分 3 笔小提交重写编排内核（保留 `TaskWorker` 租约底座与 `memory / governance / wiki / auth / llm / redis` 业务模块，零新依赖、零新表）：
+  - **Phase 1（`70a0421` · 第 1 层工具 Loop）**：新建 `engine/loop/types.ts`（56 行）与 `engine/loop/core.ts`（112 行）。将动态 `input.context` / `input.state` 从 `systemPrompts` 移至最新 user 尾部 `<turn_context>`（修复 KV-Cache 局部失效）；接入 `createLoopGuard()` 运行时重复同参数调用熔断与 `wrapToolsWithGuard()` 读写并串行保护；提示词 `OpenFuse` 更新为 `CapyMate`。
+  - **Phase 2（`e409a9b` · 第 2 层任务 Loop）**：新建 `engine/loop/subagents.ts`（127 行）。定义 4 个角色隔离工具集（`general / researcher / space_builder / browser`）、硬上限 `MAX_SUBAGENT_DEPTH = 2` 防套娃；在 `service.ts:publishOutcome` 打通 `formatHandoffCard()` → `threads.appendToMainChat()` 幂等注入主对话（已取消/取代标记 `[已过期·仅供参考]`）。
+  - **Phase 3（第 3 层生活 Loop）**：新建 `engine/loop/schedules.ts`（127 行）。新增 `schedule_reminder` 工具（登记入 T3 `governance/policy.ts` `local_write`），复用 `TaskWorker` 支持一次性延迟或周期检查（含 `maxRuns` 自动收尾 + 0 Token 纯提醒 / 可选 `runWithModel` + Handoff 注入）；`ProactiveService` 每日 `08:00` 简报与日期标题改为 `localDateAndHour()` 用户 IANA 时区计算（默认 `Asia/Shanghai`）。
+- **验证证据**：
+  - `engine/loop/` 4 个文件全控制在 `≤130` 行，Biome **0 报错**、根 `tsc --noEmit` **0 报错**。
+  - 回归覆盖：`temporal-kvcache` / `compaction-memory` / `conversation-sdk` / `agent-api` / `model-worker` / `workflows` / `persona-proactive` / `governance` / `proactive` / `proactive-e2e` / `engine` / `three-layer-loop` 全绿（注：`temporal-kvcache`、`compaction-memory`、`model-worker` 历史测试合成 `owner` 适配 BYOK 方案 A 鉴权策略）。
+- **下一步**：待用户确认是否推送这 3 笔本地提交到 GitHub 并热更新 Altare。本轮完成并释放负责人。
+
+## 前一里程碑：A2 BYOK（每用户自带 Key，方案 A）+ 管理员数据看板 + Altare 内测邀请码
 
 - 基于 `3ef2946` 完成多租户 BYOK 计费隔离与管理员非敏感数据看板：
   - **`apps/server/src/llm/user-config.ts`**：新增按 `owner` 隔离的 `UserLlmService`，复用 `packages/integrations/src/vault.ts` 的 **`AES-256-GCM`** 加密存储用户自有 API Key（`llm-settings/default`），绝不回显明文（仅返回脱敏 `keyPreview`）；支持 6 家国产预设 + OpenAI + 自定义 OpenAI 兼容 HTTPS 接口（复用 SSRF 防护拦截内网/环回/元数据地址）；新增按 `owner` 轻量调用与估算 Token 统计（`llm-usage/summary`）。

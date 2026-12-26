@@ -177,6 +177,15 @@ export const toolPermissionPolicies: readonly ToolPolicyEntry[] = [
     description: "Persist followed discovery topics with CAS updates",
   },
   {
+    name: "schedule_reminder",
+    tier: "local_write",
+    requiresApproval: false,
+    requiresVersionCheck: false,
+    idempotent: true,
+    allowedSurfaces: ["chat", "worker"],
+    description: "Create a durable one-shot or recurring scheduled task backed by TaskWorker",
+  },
+  {
     name: "email.send",
     tier: "external_write",
     requiresApproval: true,

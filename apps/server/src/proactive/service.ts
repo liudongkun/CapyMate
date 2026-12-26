@@ -13,6 +13,7 @@ import {
   proactiveScheduleSchema,
   pushProactiveEventSchema,
 } from "../../../../packages/domain/src/proactive.ts";
+import { localDateAndHour } from "../engine/loop/schedules.ts";
 import type { AgentService } from "../engine/service.ts";
 import type { TaskContext } from "../engine/worker.ts";
 import { AppError } from "../errors.ts";
@@ -436,13 +437,11 @@ export class ProactiveService {
     const { events, dispatches } = await this.poll(owner, () => ctx.guard());
     const loopState = await this.state(owner);
     const nowMs = Date.now();
-    const localNow = new Date(nowMs);
-    const localDateKey = `${localNow.getFullYear()}-${String(localNow.getMonth() + 1).padStart(2, "0")}-${String(localNow.getDate()).padStart(2, "0")}`;
-    if (
-      loopState.enabled &&
-      loopState.lastBriefingDate !== localDateKey &&
-      localNow.getHours() >= 8
-    ) {
+    const { dateKey: localDateKey, hour: localHour } = localDateAndHour(
+      nowMs,
+      process.env.USER_TIME_ZONE || "Asia/Shanghai",
+    );
+    if (loopState.enabled && loopState.lastBriefingDate !== localDateKey && localHour >= 8) {
       await this.sendDailyBriefing(owner, { now: nowMs }).catch(() => undefined);
     }
     const summary = `Sensed ${events.length} events · ${dispatches.filter((d) => d.status === "planned" || d.status === "proposed").length} planned/proposed · ${dispatches.filter((d) => d.status === "notified").length} notified`;
@@ -467,8 +466,7 @@ export class ProactiveService {
     options: { now?: number; force?: boolean } = {},
   ): Promise<{ appended: boolean; threadId: string; dateKey: string; content: string }> {
     const now = options.now ?? Date.now();
-    const local = new Date(now);
-    const dateKey = `${local.getFullYear()}-${String(local.getMonth() + 1).padStart(2, "0")}-${String(local.getDate()).padStart(2, "0")}`;
+    const { dateKey } = localDateAndHour(now, process.env.USER_TIME_ZONE || "Asia/Shanghai");
     const state = await this.state(owner);
     if (!options.force && state.lastBriefingDate === dateKey) {
       const main = await this.agent.threads.ensureMainThread(owner);
@@ -493,7 +491,9 @@ export class ProactiveService {
     const awaiting = pendingActions.filter((a) => a.status === "awaiting_review");
     const activeGoals = goals.filter((g) => g.status === "active").slice(0, 5);
 
-    const lines: string[] = [`${local.getMonth() + 1}月${local.getDate()}日简报`];
+    const [, monthStr = "01", dayStr = "01"] = dateKey.split("-");
+    const displayDate = `${Number(monthStr)}月${Number(dayStr)}日`;
+    const lines: string[] = [`${displayDate}简报`];
     if (todayEvents.length) {
       lines.push("", "今日日程：");
       for (const ev of todayEvents) {
@@ -531,7 +531,7 @@ export class ProactiveService {
       .deliver(
         owner,
         {
-          title: `${local.getMonth() + 1}月${local.getDate()}日主动简报`,
+          title: `${displayDate}主动简报`,
           summary: content,
           decision: "notify",
           importance: 0.65,
