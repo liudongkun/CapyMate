@@ -91,7 +91,44 @@ export function SettingsModal({
     byTier: Record<PermissionTier, string[]>;
   } | null>(null);
   const [me, setMe] = useState<AuthIdentity | null>(null);
-  const [users, setUsers] = useState<AuthUser[]>([]);
+  type ManagedUser = AuthUser & {
+    stats?: {
+      threads: number;
+      tasks: number;
+      memories: number;
+      files: number;
+      hasOwnKey: boolean;
+      llmProvider: string | null;
+      llmModel: string | null;
+      requests: number;
+      promptTokens: number;
+      completionTokens: number;
+      lastUsedAt: string | null;
+    };
+  };
+  type UserLlmStatus = {
+    configured: boolean;
+    source: "byok" | "server" | "none";
+    canUseServerKey: boolean;
+    provider: string;
+    model: string;
+    baseUrl: string;
+    keyPreview: string | null;
+    updatedAt: string | null;
+    presets: Array<{
+      id: string;
+      displayName: string;
+      defaultBaseUrl: string;
+      defaultModel: string;
+    }>;
+  };
+  const [users, setUsers] = useState<ManagedUser[]>([]);
+  const [llmStatus, setLlmStatus] = useState<UserLlmStatus | null>(null);
+  const [llmProvider, setLlmProvider] = useState("deepseek");
+  const [llmModel, setLlmModel] = useState("deepseek-chat");
+  const [llmBaseUrl, setLlmBaseUrl] = useState("");
+  const [llmApiKey, setLlmApiKey] = useState("");
+  const [llmTestResult, setLlmTestResult] = useState("");
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [newUsername, setNewUsername] = useState("");
@@ -161,13 +198,23 @@ export function SettingsModal({
         .then(setPolicySummary)
         .catch(() => setPolicySummary(null));
     } else if (tab === "account") {
-      void api
-        .request<AuthIdentity>("/api/auth/me")
-        .then(async (identity) => {
+      void Promise.all([
+        api.request<AuthIdentity>("/api/auth/me"),
+        api.request<UserLlmStatus>("/api/auth/llm-key").catch(() => null),
+      ])
+        .then(async ([identity, llm]) => {
           setMe(identity);
+          if (llm) {
+            setLlmStatus(llm);
+            setLlmProvider(llm.provider || "deepseek");
+            setLlmModel(llm.model || "deepseek-chat");
+            setLlmBaseUrl(llm.source === "byok" ? llm.baseUrl : "");
+            setLlmApiKey("");
+            setLlmTestResult("");
+          }
           if (identity.role === "admin") {
             const res = await api
-              .request<{ users: AuthUser[] }>("/api/admin/users")
+              .request<{ users: ManagedUser[] }>("/api/admin/users")
               .catch(() => ({ users: [] }));
             setUsers(res.users);
           } else {
@@ -178,8 +225,78 @@ export function SettingsModal({
     }
   }, [api, tab, visible]);
 
+  async function saveUserLlmKey() {
+    setBusy(true);
+    setError("");
+    setLlmTestResult("");
+    try {
+      const next = await api.request<UserLlmStatus>(
+        "/api/auth/llm-key",
+        {
+          provider: llmProvider,
+          model: llmModel.trim() || undefined,
+          baseUrl: llmBaseUrl.trim() || undefined,
+          apiKey: llmApiKey.trim() || undefined,
+        },
+        "PUT",
+      );
+      setLlmStatus(next);
+      setLlmApiKey("");
+      notify(t("API key saved securely."));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function testUserLlmKey() {
+    setBusy(true);
+    setError("");
+    setLlmTestResult("");
+    try {
+      const res = await api.request<{
+        ok: boolean;
+        status: number | string;
+        modelsCount: number | null;
+        latencyMs: number;
+      }>("/api/auth/llm-key/test", {
+        provider: llmProvider,
+        model: llmModel.trim() || undefined,
+        baseUrl: llmBaseUrl.trim() || undefined,
+        apiKey: llmApiKey.trim() || undefined,
+      });
+      setLlmTestResult(
+        res.ok
+          ? `${t("Connected")} · HTTP ${res.status} · ${res.latencyMs}ms${res.modelsCount !== null ? ` · ${res.modelsCount} models` : ""}`
+          : `${t("Connection failed")} · ${String(res.status)} (${res.latencyMs}ms)`,
+      );
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function clearUserLlmKey() {
+    setBusy(true);
+    setError("");
+    setLlmTestResult("");
+    try {
+      const next = await api.request<UserLlmStatus>("/api/auth/llm-key", undefined, "DELETE");
+      setLlmStatus(next);
+      setLlmApiKey("");
+      setLlmBaseUrl("");
+      notify(t("API key removed."));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function reloadUsers() {
-    const res = await api.request<{ users: AuthUser[] }>("/api/admin/users");
+    const res = await api.request<{ users: ManagedUser[] }>("/api/admin/users");
     setUsers(res.users);
   }
 
@@ -877,6 +994,136 @@ export function SettingsModal({
                     </Text>
                   </View>
 
+                  <View
+                    style={{
+                      backgroundColor: theme.subtle,
+                      borderRadius: 16,
+                      padding: 18,
+                      gap: 10,
+                    }}
+                  >
+                    <View style={s.between}>
+                      <Text style={{ fontSize: 14, fontWeight: "600", color: theme.text }}>
+                        {t("My model API (BYOK)")}
+                      </Text>
+                      <Text
+                        style={[
+                          s.small,
+                          {
+                            fontWeight: "600",
+                            color:
+                              llmStatus?.source === "byok"
+                                ? "#22A06B"
+                                : llmStatus?.source === "server"
+                                  ? colors.blueDark
+                                  : colors.danger,
+                          },
+                        ]}
+                      >
+                        {llmStatus?.source === "byok"
+                          ? `${t("Own key active")} (${llmStatus.keyPreview ?? ""})`
+                          : llmStatus?.source === "server"
+                            ? t("Using server key (admin)")
+                            : t("Key required")}
+                      </Text>
+                    </View>
+                    <Text style={[s.small, { color: theme.muted }]}>
+                      {t(
+                        "Encrypted with AES-256-GCM. Regular accounts must supply their own key instead of using the server owner's quota.",
+                      )}
+                    </Text>
+                    <View style={[s.row, { flexWrap: "wrap", gap: 6 }]}>
+                      {(llmStatus?.presets ?? []).map((p) => {
+                        const selected = llmProvider === p.id;
+                        return (
+                          <Pressable
+                            key={p.id}
+                            accessibilityRole="button"
+                            onPress={() => {
+                              setLlmProvider(p.id);
+                              if (p.defaultModel) setLlmModel(p.defaultModel);
+                              if (p.id !== "custom") setLlmBaseUrl("");
+                            }}
+                            style={{
+                              paddingHorizontal: 10,
+                              paddingVertical: 5,
+                              borderRadius: 12,
+                              backgroundColor: selected ? theme.active : theme.surface,
+                              borderWidth: 1,
+                              borderColor: selected ? colors.blueDark : theme.line,
+                            }}
+                          >
+                            <Text
+                              style={{
+                                fontSize: 12,
+                                fontWeight: selected ? "600" : "500",
+                                color: selected ? theme.text : theme.muted,
+                              }}
+                            >
+                              {p.id === "custom" ? t("Custom") : p.id.toUpperCase()}
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+                    <Field
+                      label={t("Model ID")}
+                      value={llmModel}
+                      onChangeText={setLlmModel}
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                      placeholder="deepseek-chat"
+                    />
+                    {llmProvider === "custom" && (
+                      <Field
+                        label={t("HTTPS base URL")}
+                        value={llmBaseUrl}
+                        onChangeText={setLlmBaseUrl}
+                        autoCapitalize="none"
+                        autoCorrect={false}
+                        placeholder="https://api.example.com/v1"
+                      />
+                    )}
+                    <Field
+                      label={t("API key")}
+                      value={llmApiKey}
+                      onChangeText={setLlmApiKey}
+                      secureTextEntry
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                      placeholder={
+                        llmStatus?.keyPreview
+                          ? t("Leave blank to keep {0}", { 0: llmStatus.keyPreview })
+                          : "sk-..."
+                      }
+                    />
+                    {!!llmTestResult && (
+                      <Text style={[s.small, { color: theme.text }]}>{llmTestResult}</Text>
+                    )}
+                    <View style={[s.row, { gap: 8, flexWrap: "wrap" }]}>
+                      <Button
+                        small
+                        primary
+                        disabled={busy || (!llmApiKey.trim() && llmStatus?.source !== "byok")}
+                        onPress={() => void saveUserLlmKey()}
+                      >
+                        {t("Save")}
+                      </Button>
+                      <Button
+                        small
+                        disabled={busy || (!llmApiKey.trim() && llmStatus?.source !== "byok")}
+                        onPress={() => void testUserLlmKey()}
+                      >
+                        {t("Test connection")}
+                      </Button>
+                      {llmStatus?.source === "byok" && (
+                        <Button small disabled={busy} onPress={() => void clearUserLlmKey()}>
+                          {t("Remove key")}
+                        </Button>
+                      )}
+                    </View>
+                  </View>
+
                   {me && me.owner !== "local-user" && (
                     <View
                       style={{
@@ -970,6 +1217,55 @@ export function SettingsModal({
                         <Text style={{ fontSize: 14, fontWeight: "600", color: theme.text }}>
                           {t("Accounts ({0})", { 0: users.length })}
                         </Text>
+                        {users.length > 0 && (
+                          <View style={[s.row, { gap: 8, flexWrap: "wrap" }]}>
+                            <View
+                              style={{
+                                backgroundColor: theme.surface,
+                                borderRadius: 10,
+                                paddingHorizontal: 10,
+                                paddingVertical: 6,
+                              }}
+                            >
+                              <Text style={[s.small, { color: theme.text, fontWeight: "600" }]}>
+                                {t("BYOK ready")}: {users.filter((u) => u.stats?.hasOwnKey).length}/
+                                {users.length}
+                              </Text>
+                            </View>
+                            <View
+                              style={{
+                                backgroundColor: theme.surface,
+                                borderRadius: 10,
+                                paddingHorizontal: 10,
+                                paddingVertical: 6,
+                              }}
+                            >
+                              <Text style={[s.small, { color: theme.text, fontWeight: "600" }]}>
+                                {t("Total calls")}:{" "}
+                                {users.reduce((sum, u) => sum + (u.stats?.requests ?? 0), 0)}
+                              </Text>
+                            </View>
+                            <View
+                              style={{
+                                backgroundColor: theme.surface,
+                                borderRadius: 10,
+                                paddingHorizontal: 10,
+                                paddingVertical: 6,
+                              }}
+                            >
+                              <Text style={[s.small, { color: theme.text, fontWeight: "600" }]}>
+                                {t("Est. tokens")}:{" "}
+                                {users.reduce(
+                                  (sum, u) =>
+                                    sum +
+                                    (u.stats?.promptTokens ?? 0) +
+                                    (u.stats?.completionTokens ?? 0),
+                                  0,
+                                )}
+                              </Text>
+                            </View>
+                          </View>
+                        )}
                         {users.length === 0 ? (
                           <Text style={s.small}>{t("No registered users yet.")}</Text>
                         ) : (
@@ -984,7 +1280,7 @@ export function SettingsModal({
                               }}
                             >
                               <View style={s.between}>
-                                <View style={{ gap: 2 }}>
+                                <View style={{ gap: 2, flex: 1 }}>
                                   <Text
                                     style={{ fontSize: 13.5, fontWeight: "600", color: theme.text }}
                                   >
@@ -992,8 +1288,22 @@ export function SettingsModal({
                                   </Text>
                                   <Text style={[s.small, { color: theme.muted }]}>
                                     {t(u.role === "admin" ? "Admin" : "User")} ·{" "}
-                                    {t(u.status === "active" ? "Active" : "Disabled")}
+                                    {t(u.status === "active" ? "Active" : "Disabled")} ·{" "}
+                                    {u.stats?.hasOwnKey
+                                      ? `${u.stats.llmProvider}/${u.stats.llmModel}`
+                                      : u.role === "admin"
+                                        ? t("Server key")
+                                        : t("No key")}
                                   </Text>
+                                  {u.stats && (
+                                    <Text style={[s.small, { color: theme.muted }]}>
+                                      {t("Threads")}: {u.stats.threads} · {t("Tasks")}:{" "}
+                                      {u.stats.tasks} · {t("Memories")}: {u.stats.memories} ·{" "}
+                                      {t("Files")}: {u.stats.files} · {t("Calls")}:{" "}
+                                      {u.stats.requests} · ≈
+                                      {u.stats.promptTokens + u.stats.completionTokens} tok
+                                    </Text>
+                                  )}
                                 </View>
                                 <View style={[s.row, { gap: 6, flexWrap: "wrap" }]}>
                                   <Button

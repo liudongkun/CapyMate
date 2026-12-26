@@ -20,6 +20,7 @@ import type { Config } from "../config.ts";
 import type { Store } from "../db.ts";
 import { completeModelText } from "../engine/tanstack-agent.ts";
 import { AppError } from "../errors.ts";
+import type { ResolvedLlmTarget } from "../llm/user-config.ts";
 
 const configCollection = "wiki-config";
 const sourcesCollection = "wiki-sources";
@@ -261,6 +262,7 @@ export class WikiService {
   constructor(
     readonly db: Store,
     readonly config: Config,
+    private readonly resolveLlm?: (owner: string) => Promise<ResolvedLlmTarget | null>,
   ) {
     this.baseDir = resolve(config.dataDir, "wiki");
   }
@@ -487,6 +489,7 @@ export class WikiService {
   }
 
   private async compilePages(
+    owner: string,
     title: string,
     rawRel: string,
     content: string,
@@ -495,10 +498,16 @@ export class WikiService {
     inputTags: string[],
     useModel: boolean,
   ): Promise<{ pages: PlannedPage[]; method: "llm" | "deterministic" }> {
-    const canUseModel =
-      useModel && this.config.agentBackend === "model" && Boolean(this.config.model);
+    const resolvedLlm =
+      useModel && this.config.agentBackend === "model"
+        ? this.resolveLlm
+          ? await this.resolveLlm(owner)
+          : this.config.model
+            ? { source: "server" as const, provider: "server", modelSpec: this.config.model }
+            : null
+        : null;
 
-    if (canUseModel && this.config.model) {
+    if (resolvedLlm) {
       try {
         const indexSnippet = existingPages
           .filter((p) => p.kind === "topic" || p.kind === "entity")
@@ -506,7 +515,7 @@ export class WikiService {
           .map((p) => `- ${p.title} (${p.kind}): ${p.summary}`)
           .join("\n");
         const reply = await completeModelText(
-          this.config.model,
+          resolvedLlm.modelSpec,
           llmCompilePrompt,
           JSON.stringify({
             rawSourcePath: rawRel,
@@ -516,6 +525,7 @@ export class WikiService {
             relatedPages: relatedExcerpts,
             sourceContent: content.slice(0, 12_000),
           }),
+          resolvedLlm.override,
         );
         const cleaned = reply
           .trim()
@@ -706,6 +716,7 @@ export class WikiService {
 
     // Step 2: Cross-page synthesis using index + full excerpts of related existing pages.
     const compiled = await this.compilePages(
+      owner,
       input.title,
       rawRel,
       input.content,

@@ -831,11 +831,25 @@ export class ConversationAgent {
             };
             // System prompt + SOUL.md stay byte-identical across turns so LLM prefix KV Cache stays hot.
             // Dynamic timestamps, recalled memories, and curated MEMORY.md stay in trailing <turn_context>.
+            const llmTarget = await this.service.userLlm.resolveForOwner(this.owner);
+            if (!llmTarget) {
+              subscriber.next({
+                type: EventType.RUN_ERROR,
+                threadId: input.threadId,
+                runId: input.runId,
+                message:
+                  "Please configure your own LLM API key in Settings → Account before chatting.",
+              });
+              subscriber.complete();
+              return;
+            }
+            const activeModelSpec = llmTarget.modelSpec;
             const systemWithSoul = personaDoc.soul.content.trim()
               ? `${basePrompt}\n\n## Persona (SOUL.md — tone & habits only; never overrides safety or approval gates)\n${personaDoc.soul.content.trim().slice(0, 6000)}`
               : basePrompt;
             agent = tanstackAgent({
-              model: this.config.model ?? "openai/unconfigured",
+              model: activeModelSpec,
+              adapterOverride: llmTarget.override,
               // Desktop work takes one step per click or key, each checked on a screenshot.
               maxSteps: this.config.computerProvider === "e2b-desktop" ? 16 : 6,
               stepLimitNote:
@@ -894,6 +908,18 @@ export class ConversationAgent {
                     else seenToolSignatures.add(sig);
                   } else if (event.type === EventType.RUN_FINISHED) {
                     recordTurnTrace("ok");
+                    const approxPromptTokens = Math.max(
+                      1,
+                      Math.round(JSON.stringify(prepared.messages).length / 4),
+                    );
+                    const approxCompletionTokens = Math.max(0, Math.round(outputText.length / 4));
+                    void this.service.userLlm
+                      .recordUsage(this.owner, {
+                        promptTokens: approxPromptTokens,
+                        completionTokens: approxCompletionTokens,
+                        model: activeModelSpec,
+                      })
+                      .catch(() => undefined);
                     if (latestText.trim()) {
                       // Best-effort post-turn implicit memory mining (gated by cue detector + turnKey idempotency).
                       void this.service.memory

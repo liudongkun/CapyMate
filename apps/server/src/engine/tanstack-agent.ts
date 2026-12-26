@@ -26,8 +26,20 @@ import { EventType, normalizeMessagesForModel } from "../../../../packages/domai
 import { MODEL_MAX_RETRIES } from "../config.ts";
 import { resolveDomesticLlm } from "../localization/llm-providers.ts";
 
+export interface LlmAdapterOverride {
+  modelId: string;
+  baseURL: string;
+  apiKey: string;
+}
+
 // Each provider SDK retries transient pre-stream failures up to MODEL_MAX_RETRIES times.
-export function resolveModelAdapter(spec: string) {
+export function resolveModelAdapter(spec: string, override?: LlmAdapterOverride) {
+  if (override) {
+    return createOpenaiChatCompletions(override.modelId as OpenAIChatModel, override.apiKey, {
+      baseURL: override.baseURL,
+      maxRetries: MODEL_MAX_RETRIES,
+    });
+  }
   const [, provider = "", model = ""] = spec.trim().match(/^([^/:]*)[/:](.*)$/) ?? [];
   if (!provider || !model.trim())
     throw new Error(
@@ -83,11 +95,16 @@ export function resolveModelAdapter(spec: string) {
 }
 
 /** With OPENAI_BASE_URL set, a gateway model ID most likely needs the openai/ prefix. */
-export function completeModelText(model: string, system: string, content: string) {
+export function completeModelText(
+  model: string,
+  system: string,
+  content: string,
+  override?: LlmAdapterOverride,
+) {
   const abortController = new AbortController();
   const timeout = setTimeout(() => abortController.abort(), 30_000);
   return chat({
-    adapter: resolveModelAdapter(model),
+    adapter: resolveModelAdapter(model, override),
     messages: [{ role: "user", content }],
     systemPrompts: [system],
     stream: false,
@@ -168,6 +185,7 @@ export interface LocalModelAgent {
  */
 export function tanstackAgent(options: {
   model: string;
+  adapterOverride?: LlmAdapterOverride;
   maxSteps: number;
   tools: ToolDefinition[];
   prompt: string;
@@ -217,7 +235,7 @@ export function tanstackAgent(options: {
             });
 
             const stream = chat({
-              adapter: resolveModelAdapter(options.model),
+              adapter: resolveModelAdapter(options.model, options.adapterOverride),
               messages: convertMessagesToTanStack(input.messages),
               systemPrompts: system ? [system] : [],
               tools: serverTools,

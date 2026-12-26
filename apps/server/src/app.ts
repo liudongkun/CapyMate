@@ -253,7 +253,60 @@ export async function createApp(
   });
   app.get("/api/admin/users", async (c) => {
     await auth.requireAdmin(c.req.header("authorization"));
-    return c.json({ users: await auth.listUsers() });
+    const users = await auth.listUsers();
+    const enriched = await Promise.all(
+      users.map(async (u) => {
+        const [threadList, taskList, memoryList, fileList, llmStatus, usage] = await Promise.all([
+          threads.list(u.userId, { includeArchived: true, limit: 200 }),
+          db.list(u.userId, "tasks"),
+          db.list(u.userId, "memories"),
+          db.list(u.userId, "files"),
+          agent.userLlm.status(u.userId),
+          agent.userLlm.getUsage(u.userId),
+        ]);
+        return {
+          ...u,
+          stats: {
+            threads: threadList.length,
+            tasks: taskList.length,
+            memories: memoryList.length,
+            files: fileList.length,
+            hasOwnKey: llmStatus.source === "byok",
+            llmProvider: llmStatus.source === "byok" ? llmStatus.provider : null,
+            llmModel: llmStatus.source === "byok" ? llmStatus.model : null,
+            requests: usage.requests,
+            promptTokens: usage.promptTokens,
+            completionTokens: usage.completionTokens,
+            lastUsedAt: usage.lastUsedAt ?? null,
+          },
+        };
+      }),
+    );
+    return c.json({ users: enriched });
+  });
+  app.get("/api/auth/llm-key", async (c) => c.json(await agent.userLlm.status(c.get("owner"))));
+  app.put("/api/auth/llm-key", async (c) => {
+    const body = z
+      .object({
+        provider: z.string().min(1).max(40),
+        model: z.string().max(160).optional(),
+        baseUrl: z.string().max(400).optional(),
+        apiKey: z.string().max(400).optional(),
+      })
+      .parse(await c.req.json());
+    return c.json(await agent.userLlm.save(c.get("owner"), body));
+  });
+  app.delete("/api/auth/llm-key", async (c) => c.json(await agent.userLlm.remove(c.get("owner"))));
+  app.post("/api/auth/llm-key/test", async (c) => {
+    const body = z
+      .object({
+        provider: z.string().min(1).max(40),
+        model: z.string().max(160).optional(),
+        baseUrl: z.string().max(400).optional(),
+        apiKey: z.string().max(400).optional(),
+      })
+      .parse(await c.req.json());
+    return c.json(await agent.userLlm.testConnection(c.get("owner"), body));
   });
   app.post("/api/admin/users", async (c) => {
     await auth.requireAdmin(c.req.header("authorization"));
@@ -519,12 +572,30 @@ export async function createApp(
     return c.json({ ok: true, stopped });
   });
   app.post("/api/chat/stream", async (c) => {
-    if (!agentConfigured(config))
+    const owner = c.get("owner");
+    if (config.agentBackend === "model") {
+      const llmTarget = await agent.userLlm.resolveForOwner(owner);
+      if (!llmTarget) {
+        return c.json(
+          {
+            error: "Please configure your own LLM API key in Settings → Account before chatting.",
+            code: "byok_key_required",
+          },
+          400,
+        );
+      }
+      if (llmTarget.source === "server" && !agentConfigured(config)) {
+        throw new AppError(
+          "Configure a model and provider API key, or add your own API key in Settings → Account.",
+          503,
+        );
+      }
+    } else if (!agentConfigured(config)) {
       throw new AppError(
         "Configure a model and provider API key, or a valid AG-UI endpoint, to start chat",
         503,
       );
-    const owner = c.get("owner");
+    }
     const input = runAgentInputSchema.parse(await c.req.json());
     const acquired = chatRuntime.tryAcquire
       ? await chatRuntime.tryAcquire(owner, input.threadId, input.runId)

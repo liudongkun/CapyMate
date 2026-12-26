@@ -46,7 +46,9 @@ export class FeedService {
   private readonly translator: FeedTranslator;
 
   constructor(private readonly agent: AgentService) {
-    this.translator = new FeedTranslator(agent.db, agent.config.model);
+    this.translator = new FeedTranslator(agent.db, agent.config.model, (owner) =>
+      agent.userLlm.resolveForOwner(owner),
+    );
   }
 
   async translate(owner: string, ids: string[]) {

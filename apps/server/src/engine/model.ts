@@ -29,11 +29,12 @@ export async function executeModelTask(
 ): Promise<Partial<AgentTask>> {
   const config = service.config;
   const browserConfigured = !!(config.workerUrl && config.workerToken);
-  if (!config.model)
+  const llmTarget = await service.userLlm.resolveForOwner(owner);
+  if (!llmTarget)
     return {
       status: "waiting_input",
       question:
-        "A model is required for this open-ended task. Configure MODEL and its provider key on the server, then reply ‘continue’. The document, monitor and finance workflows can run without a model.",
+        "Please configure your own LLM API key in Settings → Account to run this task, then reply ‘continue’.",
     };
   let task = initial;
   let outcome: Partial<AgentTask> | undefined;
@@ -346,7 +347,8 @@ export async function executeModelTask(
   // paused or cancelled during these reads must not start a model run.
   ctx.signal.throwIfAborted();
   const agent = tanstackAgent({
-    model: config.model,
+    model: llmTarget.modelSpec,
+    adapterOverride: llmTarget.override,
     maxSteps: 16,
     tools: feedResearch ? tools.filter((tool) => publicResearchTools.has(tool.name)) : tools,
     shouldContinue: () => outcome === undefined,

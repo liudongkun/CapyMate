@@ -32,6 +32,7 @@ import { EvalService } from "../evals/service.ts";
 import { FeedService } from "../feed/service.ts";
 import type { Files } from "../files.ts";
 import { InterviewService } from "../interviews/service.ts";
+import { UserLlmService } from "../llm/user-config.ts";
 import { LocalizationService } from "../localization/service.ts";
 import { backgroundFailure } from "../log.ts";
 import { MemoryService } from "../memory/service.ts";
@@ -71,6 +72,7 @@ export class AgentService {
   readonly wiki: WikiService;
   readonly persona: PersonaService;
   readonly threads: ThreadService;
+  readonly userLlm: UserLlmService;
   private maintenance?: ReturnType<typeof setInterval>;
   private refreshing = false;
   constructor(
@@ -82,6 +84,7 @@ export class AgentService {
     readonly browser: BrowserService,
     readonly computer: ComputerService = new ComputerService(db, config),
   ) {
+    this.userLlm = new UserLlmService(db, config);
     this.search = new SearchService(db);
     this.memory = new MemoryService(db, config);
     this.spaces = new SpacesService(db);
@@ -92,7 +95,7 @@ export class AgentService {
     );
     this.localization = new LocalizationService(this);
     this.evals = new EvalService(db);
-    this.wiki = new WikiService(db, config);
+    this.wiki = new WikiService(db, config, (owner) => this.userLlm.resolveForOwner(owner));
     this.persona = new PersonaService(db, config);
     this.threads = new ThreadService(db);
     this.worker = new TaskWorker(db, (owner, task, context) => this.execute(owner, task, context), {

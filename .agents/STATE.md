@@ -2,7 +2,18 @@
 
 最近核对日期为 2026-12-26，核对者 Antigravity。本文件用于多 Agent 与用户轮流接手，每完成一个可验证步骤后更新。
 
-## 最新交接：A1 单端口静态前端托管（`WEB_DIST_DIR`）与 `SESSION_SIGNING_KEY`（Altare 裸跑适配）
+## 最新交接：A2 BYOK（每用户自带 Key，方案 A）+ 管理员数据看板 + Altare 内测邀请码
+
+- 基于 `3ef2946` 完成多租户 BYOK 计费隔离与管理员非敏感数据看板：
+  - **`apps/server/src/llm/user-config.ts`**：新增按 `owner` 隔离的 `UserLlmService`，复用 `packages/integrations/src/vault.ts` 的 **`AES-256-GCM`** 加密存储用户自有 API Key（`llm-settings/default`），绝不回显明文（仅返回脱敏 `keyPreview`）；支持 6 家国产预设 + OpenAI + 自定义 OpenAI 兼容 HTTPS 接口（复用 SSRF 防护拦截内网/环回/元数据地址）；新增按 `owner` 轻量调用与估算 Token 统计（`llm-usage/summary`）。
+  - **方案 A 严格隔离**：仅 `admin`（与旧 `local-user`）可回退使用服务器 `DEEPSEEK_API_KEY`；普通用户必须自带 Key，否则聊天返回 `400 byok_key_required`、后台任务暂停等待填写，且 `wiki/service.ts` 与 `feed/translation.ts` 同步封堵偷用服务器 Key。
+  - **接口与前端（`apps/server/src/app.ts`、`apps/mobile/src/settings-modal.tsx`、`zh-CN.ts`）**：新增 `GET/PUT/DELETE /api/auth/llm-key` 与 `POST /api/auth/llm-key/test`；`GET /api/admin/users` 返回各用户非敏感 `stats`（`threads / tasks / memories / files / hasOwnKey / llmProvider / llmModel / requests / promptTokens / completionTokens / lastUsedAt`，不含聊天正文与 Key）；`设置 → 账户` 新增「我的模型 API（BYOK）」卡片与管理员统计看板。
+- **验证证据**：
+  - `biome check`：**0 报错 0 警告**；根项目 `tsc --noEmit`：**0 报错**；移动端 `tsc --noEmit`：**0 报错**。
+  - 测试：`tests/byok-and-admin.test.ts`（2/2）+ `apps/mobile/test/i18n.test.ts`（6/6）+ 前次同轮 `agent-api` / `feed` / `multi-user-auth` / `wiki`（26/26）= **34 / 34 全部通过**。
+- **下一步**：推送至 GitHub 并在 Altare 保留既有 `cloudflared` 隧道进程（保持公网 URL 不变），热更新 `node` 服务并开启 `SIGNUP_INVITE_CODE` 内测门禁。本轮完成并释放负责人。
+
+## 前一里程碑：A1 单端口静态前端托管（`WEB_DIST_DIR`）与 `SESSION_SIGNING_KEY`（Altare 裸跑适配）
 
 - 基于 `e7dc3dc` 完成 Altare 单容器裸跑 Node 所需的最小适配（未推送 GitHub）：
   - **`apps/server/src/{config,app}.ts`**：新增可选 `WEB_DIST_DIR`；仅在目录存在 `index.html` 时启用静态托管（避免影响 Docker Compose），支持 MIME、`_expo/static/*` `immutable` 缓存、SPA fallback、防路径穿越（`resolve`/`relative`），且跳过 `/api/*`；将全局 `Cache-Control: no-store` 挪至 `await next()` 后且不覆盖显式设置。
