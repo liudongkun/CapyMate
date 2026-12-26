@@ -191,6 +191,10 @@ export function tanstackAgent(options: {
   tools: ToolDefinition[];
   /** Tools explicitly safe to execute in parallel within a single model turn. */
   parallelSafeTools?: ReadonlySet<string>;
+  /** Runtime role allow-list preserving identical tool schemas for KV-Cache forks. */
+  allowedTools?: ReadonlySet<string> | null;
+  /** Role name shown if a disallowed tool call is intercepted. */
+  roleLabel?: string;
   prompt: string;
   /** Checked between model turns, after the current turn's tools have settled. */
   shouldContinue?: () => boolean;
@@ -231,11 +235,11 @@ export function tanstackAgent(options: {
             const messagesWithContext = attachTurnContext(input.messages, contextLines.join("\n"));
 
             const loopGuard = createLoopGuard({ maxRepeat: 2, maxBlocks: 2 });
-            const guardedTools = wrapToolsWithGuard(
-              options.tools,
-              loopGuard,
-              options.parallelSafeTools,
-            );
+            const guardedTools = wrapToolsWithGuard(options.tools, loopGuard, {
+              parallelSafe: options.parallelSafeTools,
+              allowedTools: options.allowedTools,
+              roleLabel: options.roleLabel,
+            });
             const serverTools = guardedTools.map((tool) =>
               toolDefinition({
                 name: tool.name,

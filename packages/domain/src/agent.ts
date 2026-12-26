@@ -150,6 +150,13 @@ export interface AgentWorkspace {
   identity: AgentIdentity;
   worker: { running: boolean; lastTickAt?: string };
 }
+export const taskBriefSchema = z.object({
+  constraints: z.array(z.string().trim().min(1).max(500)).max(12).optional(),
+  knownFacts: z.array(z.string().trim().min(1).max(500)).max(16).optional(),
+  doneCriteria: z.array(z.string().trim().min(1).max(500)).max(12).optional(),
+});
+export type TaskBrief = z.infer<typeof taskBriefSchema>;
+
 export const createTaskSchema = z.object({
   title: z.string().trim().min(1).max(160).optional(),
   prompt: z.string().trim().min(1).max(12000),
@@ -158,6 +165,7 @@ export const createTaskSchema = z.object({
     .default("agent"),
   goalId: z.string().optional(),
   milestoneId: z.string().min(1).max(200).optional(),
+  brief: taskBriefSchema.optional(),
   input: z.record(z.string(), z.unknown()).default({}),
 });
 export type CreateTaskInput = z.infer<typeof createTaskSchema>;

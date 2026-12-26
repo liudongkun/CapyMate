@@ -15,6 +15,7 @@ import {
   monitorInputSchema,
   type RunEvent,
 } from "../../../../packages/domain/src/agent.ts";
+import { defineTool, EventType } from "../../../../packages/domain/src/chat.ts";
 import type {
   ActionProposal,
   Artifact,
@@ -49,7 +50,12 @@ import {
   type ScheduleReminderInput,
   settleScheduleRun,
 } from "./loop/schedules.ts";
-import { formatHandoffCard } from "./loop/subagents.ts";
+import {
+  buildHandoffReviewPrompt,
+  formatHandoffCard,
+  summarizeSiblingProgress,
+} from "./loop/subagents.ts";
+import type { HandoffCard, SiblingProgress } from "./loop/types.ts";
 import { executeModelTask, taskAnswers } from "./model.ts";
 import {
   countPageDiff,
@@ -58,6 +64,7 @@ import {
   pageLines,
   withoutRelativeTimes,
 } from "./page-diff.ts";
+import { tanstackAgent } from "./tanstack-agent.ts";
 import { LostLeaseError, type TaskContext, TaskWorker } from "./worker.ts";
 
 const hash = (text: string) => createHash("sha256").update(text).digest("hex");
@@ -322,7 +329,10 @@ export class AgentService {
       status: held || goal?.status === "paused" ? "paused" : "queued",
       plan: titles.map((title, i) => ({ id: String(i), title, status: "pending" })),
       evidence: [],
-      input: input.input,
+      input: {
+        ...input.input,
+        ...(input.brief ? { brief: input.brief } : {}),
+      },
       state: {
         connectionId: (await this.workspace.connection(owner))?.id ?? null,
         ...(held && input.kind === "monitor" ? { initializingMonitor: true } : {}),
@@ -488,6 +498,38 @@ export class AgentService {
     if (!next) throw new AppError("Task changed; refresh and try again", 409);
     this.worker.wake();
     return next;
+  }
+  /** Answer a `waiting_input` question, or attach steering guidance to a `paused` task and resume it. */
+  async steerTask(owner: string, id: string, message: string) {
+    const task = await this.getTask(owner, id);
+    if (task.status === "waiting_input") {
+      return this.answer(owner, id, message);
+    }
+    if (task.status === "paused") {
+      const { answer: _latest, ...state } = task.state;
+      const answers = [
+        ...taskAnswers(task.state),
+        { question: "Parent steering instruction", answer: message },
+      ];
+      const next = await this.db.compareAndSwap<AgentTask>(
+        owner,
+        "tasks",
+        id,
+        { status: "paused" },
+        {
+          status: "queued",
+          state: { ...state, answers },
+          updatedAt: date(),
+        },
+      );
+      if (!next) throw new AppError("Task changed; refresh and try again", 409);
+      this.worker.wake();
+      return next;
+    }
+    throw new AppError(
+      `Task is currently "${task.status}". Pause it first with control_task before sending steering instructions.`,
+      409,
+    );
   }
   async createGoal(owner: string, raw: unknown, id?: string) {
     const input = goalInputSchema.parse(raw);
@@ -1144,22 +1186,145 @@ export class AgentService {
         { status: "active", error: task.error },
         { status: "paused" },
       );
-    // Inject a compact, idempotent Layer-2/Layer-3 handoff card back into the main chat thread
-    // (skip `proactive`, which already posts its own curated alerts and daily briefings).
+    // Hand settled Layer-2/Layer-3 outcomes back through main-brain read-only review before relaying
+    // to main chat (skip `proactive`, zero-token reminders, and cancelled notices; fall back to the
+    // deterministic HandoffCard if review is unconfigured, times out, or fails).
     if (task.kind !== "proactive") {
+      const hasGroup =
+        typeof task.input.parentTaskId === "string" || typeof task.input.fanoutGroupId === "string";
+      const allTasks = hasGroup ? await this.db.list<AgentTask>(owner, "tasks") : [];
+      const siblingProgress = hasGroup ? summarizeSiblingProgress(task, allTasks) : null;
       const card = formatHandoffCard(task, {
         superseded: Boolean(task.state.supersededByTaskId),
+        siblingProgress,
       });
       if (card) {
+        const isPureReminder = Boolean(task.input.schedule) && task.input.runWithModel !== true;
+        const reviewKey = `handoff-review:${task.id}:${task.status}:${task.attempts}`;
+        const reviewed =
+          !isPureReminder && task.status !== "cancelled"
+            ? await this.reviewHandoff(owner, task, card, reviewKey, siblingProgress).catch(
+                () => null,
+              )
+            : null;
+        if (reviewed === "duplicate") return;
         await this.threads
           .appendToMainChat(owner, {
-            id: card.dedupeKey,
-            content: card.text,
+            id: reviewed ? reviewKey : card.dedupeKey,
+            content: reviewed ?? card.text,
             name: "handoff",
           })
           .catch(() => undefined);
       }
     }
+  }
+  private async reviewHandoff(
+    owner: string,
+    task: AgentTask,
+    card: HandoffCard,
+    reviewKey: string,
+    siblingProgress?: SiblingProgress | null,
+  ): Promise<string | "duplicate" | null> {
+    if (this.config.agentBackend !== "model") return null;
+    const main = await this.threads.ensureMainThread(owner);
+    const thread = await this.threads.getOrCreate(owner, main.threadId, "Main chat");
+    if (thread.messages.some((m) => m.id === reviewKey || m.id === card.dedupeKey)) {
+      return "duplicate";
+    }
+    const llmTarget = await this.userLlm.resolveForOwner(owner);
+    if (!llmTarget) return null;
+    const latestTasks = (await this.db.list<AgentTask>(owner, "tasks")).sort((a, b) =>
+      b.updatedAt.localeCompare(a.updatedAt),
+    );
+    const reviewPrompt = buildHandoffReviewPrompt({
+      task,
+      card,
+      recentMessages: thread.messages.slice(-6).map((m) => ({
+        role: m.role,
+        content: typeof m.content === "string" ? m.content : JSON.stringify(m.content ?? ""),
+        ...("name" in m && typeof m.name === "string" ? { name: m.name } : {}),
+      })),
+      latestTasks: latestTasks.slice(0, 6),
+      siblingProgress,
+    });
+    const readOnlyTools = [
+      defineTool({
+        name: "agent_status",
+        description: "Read current tasks, goals, ideas and results (read-only verification).",
+        parameters: z.object({}),
+        execute: async () => this.snapshot(owner),
+      }),
+      defineTool({
+        name: "recall_memory",
+        description: "Check relevant user preferences/facts to verify freshness or conflicts.",
+        parameters: z.object({
+          query: z.string().trim().min(1).max(600),
+          maxTokens: z.number().int().min(128).max(1200).optional(),
+        }),
+        execute: async ({ query, maxTokens }) =>
+          this.memory.buildContext(owner, { query, maxTokens: maxTokens ?? 400 }),
+      }),
+      defineTool({
+        name: "read_interviews",
+        description: "Read current interview arrangements and evidence (read-only verification).",
+        parameters: z.object({}),
+        execute: async () => this.interviews.summary(owner),
+      }),
+    ];
+    const reviewer = tanstackAgent({
+      model: llmTarget.modelSpec,
+      adapterOverride: llmTarget.override,
+      maxSteps: 3,
+      tools: readOnlyTools,
+      allowedTools: new Set(readOnlyTools.map((t) => t.name)),
+      roleLabel: "handoff_reviewer",
+      prompt:
+        "You are CapyMate's main-brain handoff reviewer. Verify background task reports against current conversation and state before informing the user. Read-only: never claim you executed external writes or spawned tasks.",
+    });
+    let text = "";
+    let runError: string | undefined;
+    await new Promise<void>((resolve, reject) => {
+      const timeout = setTimeout(() => {
+        reviewer.abortRun();
+        reject(new Error("Handoff review timed out"));
+      }, 25_000);
+      reviewer
+        .run({
+          threadId: `review:${task.id}`,
+          runId: randomUUID(),
+          messages: [{ id: randomUUID(), role: "user", content: reviewPrompt }],
+          state: {},
+          tools: [],
+          context: [],
+          forwardedProps: {},
+        })
+        .subscribe({
+          next: (event) => {
+            if (
+              (event.type === EventType.TEXT_MESSAGE_CHUNK ||
+                event.type === EventType.TEXT_MESSAGE_CONTENT) &&
+              "delta" in event &&
+              typeof event.delta === "string"
+            ) {
+              text += event.delta;
+            }
+            if (event.type === EventType.RUN_ERROR && "message" in event) {
+              runError = String(event.message);
+            }
+          },
+          error: (err) => {
+            clearTimeout(timeout);
+            reject(err);
+          },
+          complete: () => {
+            clearTimeout(timeout);
+            resolve();
+          },
+        });
+    });
+    if (runError) return null;
+    const trimmed = text.trim();
+    return trimmed.length > 0 ? trimmed : null;
   }
   private async document(
     owner: string,

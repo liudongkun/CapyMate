@@ -1,4 +1,7 @@
+import type { TaskBrief } from "../../../../../packages/domain/src/agent.ts";
 import type { Message, ToolDefinition } from "../../../../../packages/domain/src/chat.ts";
+
+export type { TaskBrief };
 
 /** Supported declarative roles across Layer-2 subagents and Layer-3 background loops. */
 export type SubagentProfile =
@@ -24,6 +27,52 @@ export interface SubagentRoleConfig {
   canDelegate: boolean;
   /** Whether chat `delegate_task` may choose this role directly. */
   exposedToChat: boolean;
+  /** Whether `finish_task` requires at least one evidence item or recorded task evidence. */
+  requiresEvidence: boolean;
+}
+
+/** Lightweight pointer stored inside `task.input.fork` (keeps `GET /api/agent` fast). */
+export interface ForkPointer {
+  forkId: string;
+  threadId: string;
+  capturedAt: string;
+  messageCount: number;
+  estimatedTokens: number;
+  compacted: boolean;
+  truncated: boolean;
+}
+
+/** Immutable snapshot of the parent's active (compacted) context at spawn time. */
+export interface ForkSnapshot extends ForkPointer {
+  id: string;
+  compactionAnchorId?: string;
+  messages: Array<{
+    role: Message["role"];
+    content: string;
+    name?: string;
+  }>;
+}
+
+/** Structured completion report returned by `finish_task` and reviewed by the main brain. */
+export interface TaskReport {
+  summary: string;
+  evidence: string[];
+  unresolved: string[];
+  doneCriteria?: string[];
+}
+
+export type CompletionGateResult = { ok: true; report: TaskReport } | { ok: false; reason: string };
+
+export interface WrapToolsOptions {
+  /** Tools explicitly safe to execute concurrently within a single model turn. */
+  parallelSafe?: ReadonlySet<string>;
+  /**
+   * Runtime allow-list for KV-Cache-preserving forks: keeps tool schemas identical
+   * across parent/child while deterministically blocking disallowed calls before execution.
+   */
+  allowedTools?: ReadonlySet<string> | null;
+  /** Role name included in runtime permission error messages. */
+  roleLabel?: string;
 }
 
 /** Hard recursion ceiling preventing unbounded subagent spawning. */
@@ -45,6 +94,25 @@ export interface LoopGuard {
   stats(): { totalCalls: number; blockedCalls: number };
 }
 
+/** Streaming fan-in progress across siblings sharing a `parentTaskId` or `fanoutGroupId`. */
+export interface SiblingProgress {
+  groupId: string;
+  groupKind: "coordinator" | "turn";
+  parentTitle?: string;
+  total: number;
+  settled: number;
+  pending: number;
+  allSettled: boolean;
+  siblings: Array<{
+    shortId: string;
+    profile: string;
+    title: string;
+    status: string;
+    summary?: string;
+    unresolvedCount: number;
+  }>;
+}
+
 export interface HandoffCard {
   taskId: string;
   shortId: string;
@@ -52,6 +120,9 @@ export interface HandoffCard {
   title: string;
   status: "succeeded" | "failed" | "waiting_input" | "cancelled";
   summary: string;
+  evidenceCount?: number;
+  unresolved?: string[];
+  doneCriteria?: string[];
   stale: boolean;
   text: string;
   dedupeKey: string;

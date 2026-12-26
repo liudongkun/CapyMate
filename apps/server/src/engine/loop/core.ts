@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { Message, ToolDefinition } from "../../../../../packages/domain/src/chat.ts";
-import type { LoopGuard, LoopGuardOptions } from "./types.ts";
+import type { LoopGuard, LoopGuardOptions, WrapToolsOptions } from "./types.ts";
 
 function stableStringify(value: unknown): string {
   if (value === null || typeof value !== "object") return JSON.stringify(value);
@@ -57,15 +57,25 @@ export function createLoopGuard(options: LoopGuardOptions = {}): LoopGuard {
 }
 
 /**
- * Wrap tools with LoopGuard + read/write concurrency control:
+ * Wrap tools with LoopGuard + runtime role permission gate + read/write concurrency control:
+ * - Disallowed tools in `allowedTools` are blocked deterministically before execution
+ *   (so forked subagents can inherit identical tool schemas for Prefix KV-Cache without gaining privileges).
  * - Tools listed in `parallelSafe` run concurrently.
  * - Mutating / stateful tools serialize through one promise chain to prevent races.
  */
 export function wrapToolsWithGuard(
   tools: ToolDefinition[],
   guard: LoopGuard,
-  parallelSafe: ReadonlySet<string> = new Set(),
+  parallelSafeOrOptions: ReadonlySet<string> | WrapToolsOptions = new Set(),
 ): ToolDefinition[] {
+  const opts: WrapToolsOptions =
+    parallelSafeOrOptions instanceof Set
+      ? { parallelSafe: parallelSafeOrOptions }
+      : (parallelSafeOrOptions as WrapToolsOptions);
+  const parallelSafe = opts.parallelSafe ?? new Set<string>();
+  const allowedTools = opts.allowedTools ?? null;
+  const roleLabel = opts.roleLabel ?? "subagent";
+
   let writeChain = Promise.resolve();
   const runSerial = <T>(fn: () => Promise<T>): Promise<T> => {
     const next = writeChain.then(fn);
@@ -79,6 +89,13 @@ export function wrapToolsWithGuard(
   return tools.map((tool) => ({
     ...tool,
     execute: async (args: unknown) => {
+      if (allowedTools && !allowedTools.has(tool.name)) {
+        return {
+          intercepted: true,
+          permissionDenied: true,
+          error: `Permission denied: tool "${tool.name}" is not allowed for role "${roleLabel}". Stay within your assigned role.`,
+        };
+      }
       const verdict = guard.check(tool.name, args);
       if (!verdict.allowed) {
         return { intercepted: true, error: verdict.reason };

@@ -11,6 +11,7 @@ import {
   type BaseEvent,
   defineTool,
   EventType,
+  type Message,
   type RunAgentInput,
 } from "../../../../packages/domain/src/chat.ts";
 import { calendarRangeSchema } from "../../../../packages/domain/src/index.ts";
@@ -27,7 +28,7 @@ import { searchDescription, searchInputSchema, searchInstructions } from "../sea
 import { spaceTools } from "../spaces/tools.ts";
 import { compactConversationMessages, readOffloadedToolOutput } from "./compaction.ts";
 import { scheduleReminderSchema } from "./loop/schedules.ts";
-import { chatSubagentProfiles } from "./loop/subagents.ts";
+import { buildForkSnapshot, chatSubagentProfiles } from "./loop/subagents.ts";
 import type { AgentService } from "./service.ts";
 import { tanstackAgent } from "./tanstack-agent.ts";
 import { extractUserTimeZone, prepareKvCacheFriendlyMessages } from "./temporal.ts";
@@ -155,6 +156,9 @@ export class ConversationAgent {
       `${requestKey}:${name}:${createHash("sha256").update(JSON.stringify(value)).digest("hex")}`;
     const browserAbort = new AbortController();
     const browserConfigured = !!(this.config.workerUrl && this.config.workerToken);
+    // Updated once compaction finishes so `delegate_task` forks the exact live compacted context.
+    let activeCompactedMessages: readonly Message[] = input.messages;
+    let activeAnchorId: string | undefined;
     const tools = [
       ...spaceTools(this.service.spaces, this.owner, requestKey),
       defineTool({
@@ -355,13 +359,57 @@ export class ConversationAgent {
         : []),
       defineTool({
         name: "delegate_task",
-        description: `Hand a whole job to an isolated Layer-2 subagent worker. It continues when the app closes, keeps noisy tool output out of this chat, and posts a concise handoff card back here when done. Set input.profile to one of: ${chatSubagentProfiles()
+        description: `Hand a whole job to an isolated Layer-2 subagent worker that forks a snapshot of the current conversation context at spawn time. It continues when the app closes, keeps noisy tool output out of this chat, and hands a structured report back for main-brain review when done. Set input.profile to one of: ${chatSubagentProfiles()
           .map((p) => `'${p}'`)
           .join(
             ", ",
-          )}. Use 'coordinator' only for multi-part jobs that need parallel leaf subtasks. Use document for a selected email form, finance for imported CSV, plan for a goal plan, agent for other jobs. To follow interview invitations, reschedules or cancellations, use track_interview_mail instead.`,
+          )}. Use 'coordinator' only for multi-part jobs that need parallel leaf subtasks. Fill optional brief (constraints, knownFacts, doneCriteria) so the worker knows exactly what counts as done. Use document for a selected email form, finance for imported CSV, plan for a goal plan, agent for other jobs. To follow interview invitations, reschedules or cancellations, use track_interview_mail instead.`,
         parameters: createTaskSchema,
-        execute: async (args) => this.service.createTask(this.owner, args, key("task", args)),
+        execute: async (args) => {
+          const idempKey = key("task", args);
+          const forkId = `fork-${createHash("sha256").update(idempKey).digest("hex").slice(0, 16)}`;
+          const { snapshot, pointer } = buildForkSnapshot({
+            forkId,
+            threadId: input.threadId,
+            messages: activeCompactedMessages,
+            compactionAnchorId: activeAnchorId,
+          });
+          await this.service.db.insertIfAbsent(this.owner, "task-forks", snapshot);
+          const task = await this.service.createTask(
+            this.owner,
+            {
+              ...args,
+              input: {
+                ...args.input,
+                fork: pointer,
+                // Direct fan-out group: links sibling tasks spawned in the same user turn for streaming fan-in.
+                fanoutGroupId: requestKey,
+              },
+            },
+            idempKey,
+          );
+          return { ...task, fork: pointer };
+        },
+      }),
+      defineTool({
+        name: "control_task",
+        description:
+          "Pause, resume, cancel, or retry an existing background subagent task by its taskId (use agent_status to look up IDs). Use 'pause' to interrupt a running task before sending steering instructions with reply_task.",
+        parameters: z.object({
+          taskId: z.string().trim().min(1).max(200),
+          action: z.enum(["pause", "resume", "cancel", "retry"]),
+        }),
+        execute: async ({ taskId, action }) => this.service.control(this.owner, taskId, action),
+      }),
+      defineTool({
+        name: "reply_task",
+        description:
+          "Answer a waiting_input subagent question, or send a steering instruction to a paused subagent and resume it. If the task is currently running, pause it first with control_task.",
+        parameters: z.object({
+          taskId: z.string().trim().min(1).max(200),
+          answer: z.string().trim().min(1).max(4000),
+        }),
+        execute: async ({ taskId, answer }) => this.service.steerTask(this.owner, taskId, answer),
       }),
       defineTool({
         name: "schedule_reminder",
@@ -657,6 +705,8 @@ export class ConversationAgent {
               now,
             });
             const compactDuration = Math.max(1, Date.now() - compactStart);
+            activeCompactedMessages = compacted.messages;
+            activeAnchorId = compacted.anchor?.id;
             if (cancelled) return;
             const memoryStart = Date.now();
             const [memoryContext, savedTurnDoc, personaDoc] = await Promise.all([
